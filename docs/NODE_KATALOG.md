@@ -219,6 +219,8 @@ HiResFix Tiled richtet die wirksamen Tilemaße einschließlich Padding nach dem 
 
 Pixel Anchored Remaster richtet Pixel- und Latentgrößen nach dem verwendeten VAE aus. MOSS/FLUX.2 nutzt Faktor 16; Faktor-8-VAEs behalten ihr Größen-/Interpolationsverhalten. Mindest-Endgröße: 64 Pixel je Seite. Referenz-Latents, Batch und Metadaten bleiben erhalten. [MOSS-Bedienbeispiel](../examples/README.md#moss-loader-und-pixel-anchored-remaster).
 
+HiResFix Tiled bietet zusätzlich `color_correction=wavelet` und `color_strength` (0–1, Vorgabe 1). Die Korrektur läuft einmal nach dem Zusammensetzen aller Tiles und verwendet das ursprüngliche Eingabebild als Farbreferenz. Grobe Farben und Helligkeit werden angeglichen, die feinen Details des verfeinerten Bilds bleiben erhalten. Nur der erste Ausgang `image` wird korrigiert; `upscaled_image` bleibt das reine Upscaler-Ergebnis. `none` ist die Vorgabe für neue und ältere Workflows, Stärke 0 ist neutral. Benötigt ComfyUI 0.47.0 oder neuer. Der zusätzliche Farbschritt verarbeitet jeweils ein vollständiges Ausgabebild und ist nicht gekachelt.
+
 ## Oneko/07 Video/Wan 2.2
 
 | Node-ID | Anzeigename | Ausgänge |

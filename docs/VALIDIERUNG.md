@@ -1,5 +1,11 @@
 # Validierungsstand
 
+## HiResFix Tiled: Wavelet-Farbkorrektur — 02.12.2026
+
+**1.513 Python-Tests und 66 Untertests bestanden, 2 Tests übersprungen, 15,01 s.** Geprüft mit `python -B -s tools/run_tests.py -q -p no:cacheprovider --basetemp <neuer Testordner>` auf CPU unter ComfyUI 0.47.0, Python 3.12.10 und PyTorch 2.11.0+cu130.
+
+Fünf neue Fälle verwenden Cores echte Wavelet-Korrektur mit kleinen synthetischen Bildern: fehlende neue Parameter, `none` und Stärke 0 erhalten die bisherigen Ausgaben exakt; ein Batch mit unterschiedlichen Ausgangsfarben wird trotz Farbverschiebungen durch Upscaling und Refinement passend zum jeweiligen Original korrigiert. Feine Schachbrettdetails, Bildgröße, Eingaben, zweiter Ausgang und Seed bleiben erhalten; Stärke 0,5 liefert die halbe Mischung. Die bestehenden nativen USDU-/MOSS- und Sampling-Isolationstests bestehen weiterhin. Upscale-/Refinement-Ergebnisse sind in den neuen Fällen simuliert; keine neuen Modell- oder GPU-Bildgenerierungen durchgeführt. Der abschließende Farbschritt ist nicht gekachelt.
+
 ## Release 0.3.0 — 26.11.2026
 
 **1.508 Python-Tests und 66 Untertests bestanden, 2 Tests übersprungen, 20,12 s.** Aufruf mit der vorhandenen ComfyUI-Python-Umgebung: `python -s -B tools/run_tests.py -q -p no:cacheprovider`. **73 JavaScript-Tests bestanden** mit `node --test tests/*.mjs`. Umgebung: ComfyUI 0.46.0, Python 3.12.10, PyTorch 2.11.0+cu130. Die Python-Suite verwendet den Core auf CPU und prüft unter anderem Registrierung und V3-Schemas der insgesamt 48 Nodes. Für diese Releaseprüfung wurden keine Modelle heruntergeladen und keine neuen GPU- oder Ollama-Generierungen gestartet.
