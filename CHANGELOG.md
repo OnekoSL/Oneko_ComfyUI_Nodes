@@ -1,5 +1,9 @@
 # Changelog
 
+## Noch nicht veröffentlicht
+
+- **Diffusion Model + CLIP + VAE Cycler:** Ein aktiver Modellfilter begrenzt jetzt auch die Auswahlliste und die Auftragsübergabe. Fehlende Modelle werden nur durch passende Treffer ersetzt; ohne Treffer oder bei ungültigem Regex stoppt der Auftrag mit einer Meldung. `fixed`, verbundene Modelleingänge und gespeicherte Widgetpositionen bleiben erhalten.
+
 ## 0.3.0 — 2026-11-26
 
 Die Sammlung wächst von 45 auf **48 öffentliche Nodes**. Neu sind reproduzierbare Zufallsänderungen an Conditioning und Modellgewichten sowie Ollama Hero Portrait.

@@ -68,6 +68,8 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 
 Der Diffusion/CLIP/VAE-Cycler übernimmt die CLIP-Typauswahl aus dem installierten Core. Für MOSS `clip_type = moss_image` wählen; die bisherige Voreinstellung und Krea2-Behandlung bleiben erhalten. Die [MOSS-Grundpipeline](../examples/oneko_moss_oneko_pipeline.json) verbindet diesen Loader mit Oneko-Latent und Universal KSampler.
 
+Bei automatischem Modellwechsel begrenzt `control_filter_list` auch die Modellauswahl und die Auftragsübergabe: `MOSS` sucht ohne Beachtung der Großschreibung im Pfad, `/regulärer Ausdruck/` verwendet einen Regex. Fehlt das ausgewählte Modell, wird nur ein verfügbarer Treffer desselben Filters gewählt. Ohne Treffer oder bei ungültigem Regex stoppt das Einreihen mit einer Meldung. Ein leerer Filter, `fixed` und ein verbundener `unet_name`-Eingang behalten das native Verhalten. Nach dem Update die Browserseite mit **Strg+F5** neu laden; die bisherigen Widgetpositionen und Backend-Eingaben bleiben erhalten.
+
 ## Oneko/02 Text/Ollama
 
 | Node-ID | Anzeigename | Ausgänge |
