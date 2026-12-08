@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 
@@ -634,9 +635,43 @@ def _normalize_generate_url(ollama_url):
     return f"{url}/api/generate"
 
 
+def _ollama_model_name_key(name):
+    name = name.strip().casefold().removeprefix("registry.ollama.ai/").removeprefix("library/")
+    if ":" not in name.rsplit("/", 1)[-1]:
+        name += ":latest"
+    return name
+
+
+def _ollama_model_weight_source(ollama_url, model, timeout):
+    request = urllib.request.Request(
+        _normalize_show_url(ollama_url),
+        data=json.dumps({"model": model}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        info = json.loads(response.read().decode("utf-8"))
+    modelfile = info.get("modelfile") if isinstance(info, dict) else None
+    source = re.search(r"(?m)^FROM[ \t]+([^\r\n]+)", modelfile) if isinstance(modelfile, str) else None
+    source = source.group(1).strip().strip('"') if source else ""
+    if not source:
+        raise RuntimeError(f"Ollama model {model!r}: could not identify weights to confirm unload")
+    return source
+
+
 def _unload_ollama_model(ollama_url, model, timeout_seconds=10):
+    model_name = str(model).strip() or DEFAULT_OLLAMA_MODEL
+    timeout = min(10, max(1, int(timeout_seconds)))
+    deadline = time.monotonic() + timeout
+
+    def remaining_time():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError(f"Ollama model {model_name!r}: unload not confirmed within {timeout} seconds")
+        return remaining
+
     payload = {
-        "model": str(model).strip() or DEFAULT_OLLAMA_MODEL,
+        "model": model_name,
         "keep_alive": 0,
         "stream": False,
     }
@@ -647,10 +682,46 @@ def _unload_ollama_model(ollama_url, model, timeout_seconds=10):
         method="POST",
     )
     try:
-        with urllib.request.urlopen(
-            request, timeout=min(10, max(1, int(timeout_seconds)))
-        ) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             response_data = response.read().decode("utf-8")
+        envelope = json.loads(response_data)
+        if not isinstance(envelope, dict):
+            raise RuntimeError("invalid Ollama unload response: expected an object")
+        if envelope.get("error"):
+            raise RuntimeError(f"Ollama unload failed: {envelope['error']}")
+        if not envelope.get("done", False):
+            raise RuntimeError("Ollama unload did not finish cleanly")
+
+        # The unload acknowledgement only queues shutdown; /ps removes the runner after it exits.
+        status_request = urllib.request.Request(
+            _normalize_generate_url(ollama_url).removesuffix("/generate") + "/ps",
+            method="GET",
+        )
+        target = _ollama_model_name_key(model_name)
+        weight_sources = {}
+        while True:
+            with urllib.request.urlopen(status_request, timeout=remaining_time()) as response:
+                status = json.loads(response.read().decode("utf-8"))
+            if not isinstance(status, dict) or not isinstance(status.get("models"), list):
+                raise RuntimeError("invalid Ollama /api/ps response while confirming unload")
+            loaded = {}
+            for entry in status["models"]:
+                name = (entry.get("model") or entry.get("name")) if isinstance(entry, dict) else None
+                if not isinstance(name, str) or not name.strip():
+                    raise RuntimeError("invalid Ollama model entry while confirming unload")
+                loaded[_ollama_model_name_key(name)] = name
+            if target not in loaded:
+                # Aliases sharing GGUF weights can retain the original runner name in /ps.
+                for key, name in loaded.items():
+                    if target not in weight_sources:
+                        weight_sources[target] = _ollama_model_weight_source(ollama_url, model_name, remaining_time())
+                    if key not in weight_sources:
+                        weight_sources[key] = _ollama_model_weight_source(ollama_url, name, remaining_time())
+                    if weight_sources[key] == weight_sources[target]:
+                        break
+                else:
+                    return
+            time.sleep(min(0.1, max(0, deadline - time.monotonic())))
     except urllib.error.HTTPError as error:
         body = error.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"Ollama HTTP {error.code} while unloading: {body}") from error
@@ -658,24 +729,14 @@ def _unload_ollama_model(ollama_url, model, timeout_seconds=10):
         raise RuntimeError(f"could not reach Ollama while unloading: {error.reason}") from error
     except TimeoutError as error:
         raise RuntimeError("Ollama model unload timed out") from error
-
-    try:
-        envelope = json.loads(response_data)
     except json.JSONDecodeError as error:
         raise RuntimeError(f"invalid Ollama unload response: {error}") from error
-    if envelope.get("error"):
-        raise RuntimeError(f"Ollama unload failed: {envelope['error']}")
-    if not envelope.get("done", False):
-        raise RuntimeError("Ollama unload did not finish cleanly")
 
 
 def _unload_after_run(ollama_url, model, timeout_seconds, enabled):
     if not enabled:
         return
-    try:
-        _unload_ollama_model(ollama_url, model, timeout_seconds)
-    except RuntimeError as error:
-        print(f"[Oneko] Could not unload Ollama model after run: {error}")
+    _unload_ollama_model(ollama_url, model, timeout_seconds)
 
 
 def _normalize_tags_url(ollama_url):

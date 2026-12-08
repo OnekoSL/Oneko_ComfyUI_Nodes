@@ -1,5 +1,9 @@
 # Migration zu Oneko
 
+## Ollama: bestätigte Entladung vor dem nächsten Schritt
+
+Mit `unload_after_run=true` warten die Oneko-Ollama-Nodes nach dem Entladebefehl, bis das verwendete Modell aus Ollamas Liste geladener Modelle verschwunden ist. Entladen und Prüfen teilen sich maximal zehn Sekunden, bei kleinerem `timeout_seconds` entsprechend weniger. Fehler oder ein Timeout stoppen den Auftrag, statt den nächsten Schritt mit unbestätigter Speicherfreigabe zu starten. Andere geladene Modelle werden nicht entladen. `unload_after_run=false`, Eingänge und Ausgänge bleiben unverändert. Die Änderung benötigt einen ComfyUI-Neustart nach Abschluss laufender Aufträge.
+
 ## Heldenporträt: freigegebene Dateiordner
 
 Gespeicherte `document_path`-Werte funktionieren weiter, wenn die Datei im ComfyUI-Eingabeordner oder einem zusätzlich freigegebenen Ordner liegt. Für bestehende Workflows mit anderen Pfaden kannst du den Ordner als Administrator in `oneko_hero_document_paths.json` freigeben. Die Datei liegt im ComfyUI-Basisverzeichnis. Änderungen an ihr greifen bei der nächsten Pfadprüfung. Alternativ die Datei in den Eingabeordner legen und den Pfad im Workflow anpassen oder ihren Inhalt über `document_text` eingeben. Auch ein per Verknüpfung erreichbares Ziel muss in einem freigegebenen Ordner liegen. [Konfigurationsbeispiel](../examples/README.md#ordner-für-heldendateien-freigeben)

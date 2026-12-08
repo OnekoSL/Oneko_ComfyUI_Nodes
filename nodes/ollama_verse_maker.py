@@ -194,7 +194,7 @@ class OnekoOllamaVerseMaker:
             "top_p": ("FLOAT", {"default": 0.9, "min": 0.01, "max": 1.0, "step": 0.01}),
             "context_length": (OLLAMA_CONTEXT_LENGTH_CHOICES, {"default": "8192"}),
             "timeout_seconds": ("INT", {"default": 180, "min": 1, "max": 600}),
-            "unload_after_run": ("BOOLEAN", {"default": True, "tooltip": "Ollama nach dem gesamten Node-Lauf entladen, auch nach Fehlern."}),
+            "unload_after_run": ("BOOLEAN", {"default": True, "tooltip": "Ollama nach dem gesamten Node-Lauf entladen und die Freigabe bestätigen. Bei Entladefehlern oder Timeout stoppt der Auftrag."}),
         }}
 
     RETURN_TYPES = ("STRING", "STRING", "STRING")
