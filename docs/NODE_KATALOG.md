@@ -1,6 +1,6 @@
 # Node-Katalog: Oneko 0.3.0
 
-48 öffentliche Nodes in Version 0.3.0, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen getrennt in `ROADMAP.md`.
+Der aktuelle Quellstand enthält 49 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
 ## Modellkompatibilität aller Nodes
 
@@ -50,6 +50,7 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 | Ollama Hero Portrait | Verarbeitet XML/TXT oder eingegebenen Text mit einem Ollama-Textmodell. Das Ergebnis kann an den Encoder des gewünschten Bildmodells weitergegeben werden. |
 | Ollama Video Prompt Refiner | Verwendet ein Ollama-Textmodell und formatiert Text-Prompts für MiniMax H3 oder Wan 2.2. |
 | Ollama Vision Captioner | Benötigt ein `IMAGE` und ein Ollama-Modell mit Bildunterstützung. Bei einem Batch beschreibt die Node das erste Bild. |
+| Ollama Reference Prompt | Schreibt aus Text und optionalen Referenzbildern einen englischen Prompt für das ausgewählte Zielprofil. Jedes Bild hat eine Rolle, auch innerhalb eines Batches. Der Detailgrad steuert Beschreibungen und Taglisten. Für Bildanalyse und Prompt sind `temperature` (1.0), `top_p` (0.95) und `top_k` (64) einstellbar. |
 | MiniMax H3 Prompt Builder, Random Vocab String List, Multi Vocab String List | Setzen lokale Texte und Vokabular zusammen. Beim H3-Builder folgt die Ausgabe dem H3-Promptformat. |
 | Wan 2.2 Video Settings, Wan 2.2 Run Manifest, Wan 2.2 Continuation Plan, Wan 2.2 Continuation Record, Wan 2.2 Continuation Manifest | Erzeugen Einstellungen und Metadaten für TI2V-/Fortsetzungsworkflows anhand von Auflösung, Länge und Iterationen. Die eigentliche Generierung erfolgt in den nachgeschalteten Nodes. |
 | Wan 2.2 TI2V Latent | Erzeugt das Video-Latent für **Wan 2.2 TI2V-5B** mit 48 Kanälen, räumlichem Faktor 16 und zeitlichem Faktor 4. I2V benötigt ein Eingabebild und die passende Wan-2.2-VAE. |
@@ -68,11 +69,14 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 
 Der Diffusion/CLIP/VAE-Cycler übernimmt die CLIP-Typauswahl aus dem installierten Core. Für MOSS `clip_type = moss_image` wählen; die bisherige Voreinstellung und Krea2-Behandlung bleiben erhalten. Die [MOSS-Grundpipeline](../examples/oneko_moss_oneko_pipeline.json) verbindet diesen Loader mit Oneko-Latent und Universal KSampler.
 
+Bei automatischem Modellwechsel begrenzt `control_filter_list` auch die Modellauswahl und die Auftragsübergabe: `MOSS` sucht ohne Beachtung der Großschreibung im Pfad, `/regulärer Ausdruck/` verwendet einen Regex. Fehlt das ausgewählte Modell, wird nur ein verfügbarer Treffer desselben Filters gewählt. Ohne Treffer oder bei ungültigem Regex stoppt das Einreihen mit einer Meldung. Ein leerer Filter, `fixed` und ein verbundener `unet_name`-Eingang behalten das native Verhalten. Nach dem Update die Browserseite mit **Strg+F5** neu laden; die bisherigen Widgetpositionen und Backend-Eingaben bleiben erhalten.
+
 ## Oneko/02 Text/Ollama
 
 | Node-ID | Anzeigename | Ausgänge |
 |---|---|---|
 | `OnekoOllamaPromptRefiner` | [Ollama Prompt Refiner (Oneko)](../nodes/ollama_prompt_refiner.py) | `STRING, STRING, STRING, STRING, STRING, STRING, STRING, STRING` |
+| `OnekoOllamaReferencePrompt` | [Ollama Reference Prompt (Oneko)](../nodes/ollama_reference_prompt.py) | `STRING` |
 | `OnekoOllamaHeroPortrait` | [Ollama Hero Portrait (Oneko)](../nodes/ollama_hero_portrait.py) | `STRING positive, STRING negative, STRING character_summary, STRING report, STRING filename_hero_name` |
 | `OnekoOllamaVideoPromptRefiner` | [Ollama Video Prompt Refiner (Oneko)](../nodes/ollama_video_prompt_refiner.py) | `STRING, STRING, STRING` |
 | `OnekoOllamaVisionCaptioner` | [Ollama Vision Captioner (Oneko)](../nodes/ollama_vision_captioner.py) | `STRING, STRING, STRING, STRING, STRING` |
@@ -216,6 +220,8 @@ Zusätzlich zu 16:9 und 21:9 stehen folgende Formate bereit. Beispielmaße gelte
 HiResFix Tiled richtet die wirksamen Tilemaße einschließlich Padding nach dem VAE-Raster aus. Bei Faktor 16 wird die interne Ganzbildreferenz nach dem USDU-Zuschnitt hinzugefügt und pro Ausgangsbild den richtigen Tile-Batches zugeordnet; externe Referenzen werden wegen des festen Faktor-8-Zuschnitts von USDU abgewiesen. Die Ganzbildreferenz kann viel VRAM benötigen und setzt ein für diese Referenzen geeignetes Modell voraus. Neue Nodes starten mit `use_reference_latent=false`; gespeichertes `true` wird nicht migriert. Normales Img2Img verwendet bereits das kodierte Ausgangsbild als Sampling-Latent. Ohne `noise_mask` bewirkt Differential Diffusion keine progressive Tile-Maskierung; dafür erscheint einmal pro Lauf eine Warnung. USDU-Pixelcompositing bleibt aktiv. [Bedienung und Grenzen](../examples/README.md#moss-hiresfix-tiled).
 
 Pixel Anchored Remaster richtet Pixel- und Latentgrößen nach dem verwendeten VAE aus. MOSS/FLUX.2 nutzt Faktor 16; Faktor-8-VAEs behalten ihr Größen-/Interpolationsverhalten. Mindest-Endgröße: 64 Pixel je Seite. Referenz-Latents, Batch und Metadaten bleiben erhalten. [MOSS-Bedienbeispiel](../examples/README.md#moss-loader-und-pixel-anchored-remaster).
+
+HiResFix Tiled bietet zusätzlich `color_correction=wavelet` und `color_strength` (0–1, Vorgabe 1). Die Korrektur läuft einmal nach dem Zusammensetzen aller Tiles und verwendet das ursprüngliche Eingabebild als Farbreferenz. Grobe Farben und Helligkeit werden angeglichen, die feinen Details des verfeinerten Bilds bleiben erhalten. Nur der erste Ausgang `image` wird korrigiert; `upscaled_image` bleibt das reine Upscaler-Ergebnis. `none` ist die Vorgabe für neue und ältere Workflows, Stärke 0 ist neutral. Benötigt ComfyUI 0.47.0 oder neuer. Der zusätzliche Farbschritt verarbeitet jeweils ein vollständiges Ausgabebild und ist nicht gekachelt.
 
 ## Oneko/07 Video/Wan 2.2
 

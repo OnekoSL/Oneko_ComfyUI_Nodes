@@ -8,6 +8,7 @@ import nodes
 from comfy.patcher_extension import WrappersMP
 from comfy_extras.nodes_differential_diffusion import DifferentialDiffusion
 from comfy_extras.nodes_edit_model import ReferenceLatent
+from comfy_extras.nodes_post_processing import ColorTransfer
 from comfy_extras.nodes_upscale_model import ImageUpscaleWithModel
 from nodes import VAEEncode
 
@@ -118,13 +119,32 @@ class OnekoHiResFixTiled:
                     },
                 ),
             },
+            "optional": {
+                "color_correction": (
+                    ["none", "wavelet"],
+                    {
+                        "default": "none",
+                        "tooltip": "wavelet restores broad colors and lighting from the original input after all tiles are combined, keeping refined fine detail. Processes each full output image; requires ComfyUI 0.47.0 or newer.",
+                    },
+                ),
+                "color_strength": (
+                    "FLOAT",
+                    {
+                        "default": 1.0,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "step": 0.01,
+                        "tooltip": "Wavelet color correction strength: 0 leaves the refined image unchanged; 1 fully restores the input's broad colors and lighting.",
+                    },
+                ),
+            },
         }
 
     RETURN_TYPES = ("IMAGE", "IMAGE", "INT")
     RETURN_NAMES = ("image", "upscaled_image", "seed")
     FUNCTION = "hiresfix"
     CATEGORY = "Oneko/06 Image/Upscale"
-    DESCRIPTION = "Model upscale plus optional ReferenceLatent/DifferentialDiffusion and Ultimate SD Upscale tiled refinement."
+    DESCRIPTION = "Model upscale plus optional ReferenceLatent/DifferentialDiffusion, Ultimate SD Upscale tiled refinement and wavelet color correction from the original image."
 
     def hiresfix(
         self,
@@ -154,6 +174,8 @@ class OnekoHiResFixTiled:
         noise_strength=1.0,
         noise_profile="gaussian",
         detail_bias=0.35,
+        color_correction="none",
+        color_strength=1.0,
     ):
         compression = int(vae.spacial_compression_encode())
         if compression == 16 and any(
@@ -235,6 +257,11 @@ class OnekoHiResFixTiled:
                     "Differential Diffusion cannot apply progressive masking to these tiles. "
                     "USDU still composites the decoded tiles with its pixel-space masks."
                 )
+
+        if color_correction == "wavelet" and color_strength != 0:
+            final_image = _first_output(ColorTransfer.execute(
+                final_image, image, "wavelet", {"source_stats": "per_frame"}, color_strength,
+            ))
 
         return (final_image, upscaled_image, seed)
 

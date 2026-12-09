@@ -283,6 +283,15 @@ def test_unload_can_be_disabled(transport):
     assert unload.call_args.args[-1] is False
 
 
+def test_unload_failure_prevents_returning_generated_song(transport):
+    request, unload = transport
+    unload.side_effect = RuntimeError("Ollama model is still loaded")
+    with pytest.raises(RuntimeError, match="still loaded"):
+        maker.OnekoOllamaVerseMaker().generate(song_idea="Ein Lied")
+    request.assert_called_once()
+    unload.assert_called_once()
+
+
 @pytest.mark.parametrize("kwargs", [
     {}, {"mode": "Überarbeiten"}, {"mode": "wrong", "song_idea": "test"},
     {"song_idea": "test", "verse_count": 0}, {"song_idea": "test", "lyrics_language": " "},

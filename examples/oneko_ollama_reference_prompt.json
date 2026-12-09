@@ -1,0 +1,237 @@
+{
+  "id": "6856e26a-b84e-48de-906d-85c8e7f7584f",
+  "revision": 0,
+  "last_node_id": 4,
+  "last_link_id": 3,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "EmptyImage",
+      "pos": [
+        25,
+        65
+      ],
+      "size": [
+        240,
+        130
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "Farbreferenz 1",
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "widgets_values": [
+        256,
+        256,
+        1,
+        15016746
+      ],
+      "widgets_values_named": {
+        "width": 256,
+        "height": 256,
+        "batch_size": 1,
+        "color": 15016746
+      }
+    },
+    {
+      "id": 2,
+      "type": "EmptyImage",
+      "pos": [
+        25,
+        310
+      ],
+      "size": [
+        240,
+        130
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "title": "Farbreferenz 2",
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "widgets_values": [
+        256,
+        256,
+        1,
+        1593048
+      ],
+      "widgets_values_named": {
+        "width": 256,
+        "height": 256,
+        "batch_size": 1,
+        "color": 1593048
+      }
+    },
+    {
+      "id": 3,
+      "type": "OnekoOllamaReferencePrompt",
+      "pos": [
+        345,
+        65
+      ],
+      "size": [
+        540,
+        580
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "references.image_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "name": "references.image_2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoOllamaReferencePrompt"
+      },
+      "widgets_values": [
+        "Gestalte einen zweifarbigen Siebdruck auf braunem Kraftpapier. Übernimm aus jeder Referenz die Farbe für die zugewiesene Form. Beschreibe die Platzierung, die gedruckten Kanten, den Farbauftrag und die sichtbaren Papierfasern.",
+        "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+        "z_image",
+        "2 Bilder",
+        "Farbe des Kreises links",
+        "Farbe des Dreiecks rechts",
+        37,
+        "fixed",
+        "http://127.0.0.1:11434",
+        "8192",
+        1.0,
+        0.95,
+        64,
+        "Ausführlich"
+      ],
+      "widgets_values_named": {
+        "instruction": "Gestalte einen zweifarbigen Siebdruck auf braunem Kraftpapier. Übernimm aus jeder Referenz die Farbe für die zugewiesene Form. Beschreibe die Platzierung, die gedruckten Kanten, den Farbauftrag und die sichtbaren Papierfasern.",
+        "ollama_model": "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+        "target_profile": "z_image",
+        "references": "2 Bilder",
+        "references.role_1": "Farbe des Kreises links",
+        "references.role_2": "Farbe des Dreiecks rechts",
+        "seed": 37,
+        "control_after_generate": "fixed",
+        "ollama_url": "http://127.0.0.1:11434",
+        "context_length": "8192",
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 64,
+        "detail_level": "Ausführlich"
+      }
+    },
+    {
+      "id": 4,
+      "type": "PreviewAny",
+      "pos": [
+        975,
+        65
+      ],
+      "size": [
+        510,
+        400
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "title": "Fertiger Prompt",
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": [],
+      "widgets_values_named": {}
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      1,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.76,
+      "offset": [
+        45,
+        65
+      ]
+    },
+    "frontendVersion": "1.59.15"
+  },
+  "version": 0.4
+}

@@ -464,7 +464,7 @@
       ],
       "size": [
         390,
-        520
+        568
       ],
       "flags": {},
       "order": 10,
@@ -547,7 +547,9 @@
         "gaussian",
         1.0,
         "pony_v7_stage2_violet",
-        0.35
+        0.35,
+        "wavelet",
+        1.0
       ],
       "title": "HiResFix Tiled"
     },

@@ -1,15 +1,25 @@
 # Oneko ComfyUI Nodes
 
-Eine kuratierte Sammlung von **48 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. Version **0.3.0** ergänzt **Conditioning Token Randomize**, **Model Weight Randomize** und **Ollama Hero Portrait**. Die Randomizer unterstützen reproduzierbare Vergleiche mit festen Seeds, einschließlich Anima und MOSS-Image. Hinzu kommen dosierbare Noise-Profile, späte Detailkorrektur und DiT Block Noise für Anima und AuraFlow. [Änderungen in 0.3.0](CHANGELOG.md#030--2026-11-26) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait).
+Eine kuratierte Sammlung von **49 Nodes im aktuellen Quellstand** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. Version **0.3.0** ergänzt **Conditioning Token Randomize**, **Model Weight Randomize** und **Ollama Hero Portrait**. Die Randomizer unterstützen reproduzierbare Vergleiche mit festen Seeds, einschließlich Anima und MOSS-Image. Hinzu kommen dosierbare Noise-Profile, späte Detailkorrektur und DiT Block Noise für Anima und AuraFlow. [Änderungen in 0.3.0](CHANGELOG.md#030--2026-11-26) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait).
 
 Oneko basiert auf einer ausgewählten Teilmenge der bisherigen eigenen Sammlung. Registrierung, Anzeigenamen, Menüs, Frontend-Erweiterungen und Ollama-Route verwenden Oneko. Das Paket enthält seine Implementierungen selbst und importiert das alte Nukun-Paket nicht.
+
+## Ollama Reference Prompt
+
+Für **Ollama-Modell** empfehlen wir **Gemma-4-E4B-Uncensored-HauhauCS-Aggressive** in der 6-Bit-Variante `Q6_K_P`. Es ist in der Node voreingestellt, wertet Fotos gemäß ihrer Bildrolle aus und schreibt aus den Referenzen und deiner Anweisung einen englischen Prompt. Unter **Zielmodell** wählst du das Promptformat für dein Bild- oder Videomodell. [Modellkarte auf Hugging Face](https://huggingface.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive) · [Beispiel mit zwei Bildrollen](examples/oneko_ollama_reference_prompt.json)
+
+Mit diesem Befehl installierst du das empfohlene Modell in deinem lokalen Ollama.
+
+```shell
+ollama pull hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P
+```
 
 ## Node-Übersicht
 
 | Bereich | Nodes | Schwerpunkt |
 |---|---:|---|
 | Loader | 2 | Checkpoint-Cycler und Diffusion/CLIP/VAE-Cycler |
-| Text und Ollama | 7 | Vokabular, MiniMax-H3-Promptaufbau, Heldenporträts, Bild-/Videoprompts und Captioning |
+| Text und Ollama | 8 | Vokabular, MiniMax-H3-Promptaufbau, Heldenporträts, Bildreferenzen mit Rollen, Bild-/Videoprompts und Captioning |
 | Conditioning | 6 | CLIP Sculpt, T5/Qwen-Ausgleich, Diagnose, Anpassung und Token Randomize |
 | Regionen | 6 | Split-/Rechteckmasken, Prompt-Encoding und natives Conditioning |
 | Sampling | 5 | Universal KSampler, zwei Guider-Varianten, Noise Profile Cycler und Empty Latent Aspect Ratio |
@@ -46,6 +56,8 @@ Aus dem Ordner `ComfyUI/custom_nodes` installieren:
 ```powershell
 git clone https://github.com/OnekoSL/Oneko_ComfyUI_Nodes.git
 ```
+
+Für den aktuellen Entwicklungsstand mit **Ollama Reference Prompt** verwende beim Klonen `--branch develop`.
 
 Die Abhängigkeiten mit **derselben Python-Umgebung wie ComfyUI** installieren, sofern sie dort fehlen:
 

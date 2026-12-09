@@ -1,5 +1,17 @@
 # Beispiele
 
+## Ollama Reference Prompt
+
+[Beispiel mit zwei Bildrollen öffnen](oneko_ollama_reference_prompt.json). Die Vorlage verbindet zwei einfarbige Bilder mit der Node. Die erste Referenz liefert die Farbe für einen Kreis links, die zweite die Farbe für ein Dreieck rechts. Die deutsche Anweisung legt Siebdruck und Kraftpapier fest. **Fertiger Prompt** zeigt den englischen Text an. Für eigene Fotos die Farbreferenzen durch **Load Image** ersetzen.
+
+Unter **Bildeingänge** lassen sich 0 bis 16 Anschlüsse auswählen. Zu jedem `image_N` gehört das Textfeld `role_N`, etwa für Motiv, Hintergrund, Kameraperspektive oder ausschließlich die Lichtstimmung. Eine Zeile gilt für den gesamten Bildbatch. Für verschiedene Rollen innerhalb eines Batches eine Zeile pro Bild eingeben. Ein leeres Rollenfeld verwendet das Bild als allgemeine Referenz.
+
+Bei einer durchgehend einfarbigen Vorlage mit einer reinen Farbrolle liest die Node den sRGB-Wert direkt aus den Pixeln. Bei Fotos entnimmt das ausgewählte Ollama-Modell die angeforderten Merkmale.
+
+**Ollama-Modell** wählt den Prompt-Autor. Empfohlen und voreingestellt ist **Gemma-4-E4B-Uncensored-HauhauCS-Aggressive** in 6 Bit (`Q6_K_P`). **Zielmodell** legt das Format fest, etwa Z-Image für natürliche Prosa, Illustrious für Tags oder Wan 2.2 für Bewegung und Kamera. Der Ausgang `prompt` liefert den englischen `STRING` für Vorschau oder Textencoder. Anschließend entlädt die Node das Ollama-Modell. [Ollama-Installationsbefehl](../README.md#ollama-reference-prompt)
+
+**Detailgrad** steht auf **Ausführlich**. Bei natürlichsprachlichen Profilen wie MOSS-Image sind etwa 110–170 englische Wörter das Ziel, bei Illustrious und Pony V6 etwa 20–35 Tags. **Kompakt** und **Sehr ausführlich** passen den Umfang an. Eine ausdrückliche Längenvorgabe im Text hat Vorrang. Die Regler `temperature`, `top_p` und `top_k` starten bei **1.0**, **0.95** und **64**. Sie gelten für jede Bildanalyse und für den fertigen Prompt.
+
 ## Conditioning und Modellgewichte randomisieren
 
 Alle fünf Vorlagen verwenden feste Seeds. Modellnamen durch lokal installierte Dateien ersetzen; die Beispiele laden keine Modelle herunter.
@@ -209,6 +221,7 @@ Die Maße richten sich nach dem verwendeten VAE. Nicht passende Endmaße werden 
 Das dekodierte Bild an **HiResFix Tiled (Oneko)** anschließen; Modell, VAE, positive/negative Conditionings und ein bereits installiertes Upscale-Modell verbinden. [Beispiel 04](oneko_example_04_hiresfix_tiled.json) zeigt die Verdrahtung. Für MOSS die dortige Checkpoint-Pipeline durch MOSS-Loader und MOSS-Latent ersetzen.
 
 - **Tiles und Padding:** Die wirksamen Tilemaße werden so aufgerundet, dass Tilegröße einschließlich `tile_padding` auf dem VAE-Raster liegt, bei MOSS/FLUX.2 auf Vielfachen von 16. Das Padding selbst bleibt auf dem eingestellten Wert. Die endgültigen Bildmaße folgen dem Upscaling.
+- **Wavelet-Farbkorrektur:** `color_correction=wavelet` gleicht das fertige Bild an Farben und Helligkeit des ursprünglichen Eingabebilds an. `color_strength=1` übernimmt die grobe Farbverteilung vollständig, `0.5` mischt zur Hälfte und `0` lässt das Ergebnis unverändert. Feine Details bleiben aus dem verfeinerten Bild erhalten. Beispiel 04 aktiviert Wavelet mit Stärke 1; neu hinzugefügte Nodes und ältere Workflows starten mit `none`. Die Korrektur betrifft nur den Ausgang `image`, benötigt ComfyUI 0.47.0 und verarbeitet pro Batch-Eintrag das vollständige Endbild.
 - **Interne Referenz:** Neue Nodes starten mit `use_reference_latent=false`. Die Option ist zusätzliches, experimentelles Referenz-Conditioning und erfordert einen dafür geeigneten Checkpoint. Sie ist kein allgemeiner Bildschutz; normales Img2Img startet bereits vom kodierten Tile. Bei Faktor 16 wird das gesamte hochskalierte Bild nach dem USDU-Zuschnitt als Referenz angefügt. In Batches erhalten die Tiles die Referenz ihres Ausgangsbilds. Gespeichertes `true` bleibt erhalten und muss bei gewöhnlichem MOSS-T2I-HiRes ausdrücklich ausgeschaltet werden.
 - **Externe Referenzen:** Bereits im eingehenden Conditioning vorhandene `reference_latents` werden bei Faktor 16 mit einer verständlichen Fehlermeldung abgewiesen. Ultimate SD Upscale schneidet diese mit festem Faktor 8 und anhand der ersten Tile-Region zu. Solche externen Referenzen für normales Img2Img entfernen. Die interne Referenz ist nur bei passendem Modelltraining eine Alternative.
 - **Speicherbedarf:** Die interne Referenz umfasst das ganze hochskalierte Bild. Das kann gerade bei großen MOSS-Bildern viel VRAM benötigen; kleinere Tiles verkleinern diese Referenz nicht. Bei gewöhnlichem MOSS-T2I-HiRes ausgeschaltet lassen. Ein passendes Referenztraining und ausreichend Speicher sind getrennte Voraussetzungen. Bei 2048 × 3072 beträgt allein der MOSS-Referenz-K/V-Cache bei BF16 rechnerisch 11,81 GiB; dies ist kein gemessener VRAM-Peak.
