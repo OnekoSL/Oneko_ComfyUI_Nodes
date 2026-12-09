@@ -1,7 +1,13 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
+import { preserveReferenceRoles } from "./ollama_reference_roles.mjs";
 
 const TARGET_NODES = [
+    {
+        className: "OnekoOllamaReferencePrompt",
+        displayName: "Ollama Reference Prompt (Oneko)",
+        fallbackModel: "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+    },
     {
         className: "OnekoOllamaHeroPortrait",
         displayName: "Ollama Hero Portrait (Oneko)",
@@ -132,6 +138,10 @@ function setupNode(node, config) {
 
     configuredNodes.add(node);
     node.serialize_widgets = true;
+
+    if (config.className === "OnekoOllamaReferencePrompt") {
+        preserveReferenceRoles(node, () => app.configuringGraph);
+    }
 
     const urlWidget = widget(node, "ollama_url");
     if (urlWidget) {

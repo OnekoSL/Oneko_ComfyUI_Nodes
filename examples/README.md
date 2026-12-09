@@ -1,5 +1,17 @@
 # Beispiele
 
+## Ollama Reference Prompt
+
+[Beispiel mit zwei Bildrollen öffnen](oneko_ollama_reference_prompt.json). Die Vorlage verbindet zwei einfarbige Bilder mit der Node. Die erste Referenz liefert die Farbe für einen Kreis links, die zweite die Farbe für ein Dreieck rechts. Die deutsche Anweisung legt Siebdruck und Kraftpapier fest. **Fertiger Prompt** zeigt den englischen Text an. Für eigene Fotos die Farbreferenzen durch **Load Image** ersetzen.
+
+Unter **Bildeingänge** lassen sich 0 bis 16 Anschlüsse auswählen. Zu jedem `image_N` gehört das Textfeld `role_N`, etwa für Motiv, Hintergrund, Kameraperspektive oder ausschließlich die Lichtstimmung. Eine Zeile gilt für den gesamten Bildbatch. Für verschiedene Rollen innerhalb eines Batches eine Zeile pro Bild eingeben. Ein leeres Rollenfeld verwendet das Bild als allgemeine Referenz.
+
+Bei einer durchgehend einfarbigen Vorlage mit einer reinen Farbrolle liest die Node den sRGB-Wert direkt aus den Pixeln. Bei Fotos entnimmt das ausgewählte Ollama-Modell die angeforderten Merkmale.
+
+**Ollama-Modell** wählt den Prompt-Autor. Empfohlen und voreingestellt ist **Gemma-4-E4B-Uncensored-HauhauCS-Aggressive** in 6 Bit (`Q6_K_P`). **Zielmodell** legt das Format fest, etwa Z-Image für natürliche Prosa, Illustrious für Tags oder Wan 2.2 für Bewegung und Kamera. Der Ausgang `prompt` liefert den englischen `STRING` für Vorschau oder Textencoder. Anschließend entlädt die Node das Ollama-Modell. [Ollama-Installationsbefehl](../README.md#ollama-reference-prompt)
+
+**Detailgrad** steht auf **Ausführlich**. Bei natürlichsprachlichen Profilen wie MOSS-Image sind etwa 110–170 englische Wörter das Ziel, bei Illustrious und Pony V6 etwa 20–35 Tags. **Kompakt** und **Sehr ausführlich** passen den Umfang an. Eine ausdrückliche Längenvorgabe im Text hat Vorrang. Die Regler `temperature`, `top_p` und `top_k` starten bei **1.0**, **0.95** und **64**. Sie gelten für jede Bildanalyse und für den fertigen Prompt.
+
 ## Conditioning und Modellgewichte randomisieren
 
 Alle fünf Vorlagen verwenden feste Seeds. Modellnamen durch lokal installierte Dateien ersetzen; die Beispiele laden keine Modelle herunter.

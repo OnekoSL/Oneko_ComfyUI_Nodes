@@ -1,6 +1,6 @@
 # Node-Katalog: Oneko 0.3.0
 
-48 öffentliche Nodes in Version 0.3.0, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen getrennt in `ROADMAP.md`.
+Der aktuelle Quellstand enthält 49 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
 ## Modellkompatibilität aller Nodes
 
@@ -50,6 +50,7 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 | Ollama Hero Portrait | Verarbeitet XML/TXT oder eingegebenen Text mit einem Ollama-Textmodell. Das Ergebnis kann an den Encoder des gewünschten Bildmodells weitergegeben werden. |
 | Ollama Video Prompt Refiner | Verwendet ein Ollama-Textmodell und formatiert Text-Prompts für MiniMax H3 oder Wan 2.2. |
 | Ollama Vision Captioner | Benötigt ein `IMAGE` und ein Ollama-Modell mit Bildunterstützung. Bei einem Batch beschreibt die Node das erste Bild. |
+| Ollama Reference Prompt | Schreibt aus Text und optionalen Referenzbildern einen englischen Prompt für das ausgewählte Zielprofil. Jedes Bild hat eine Rolle, auch innerhalb eines Batches. Der Detailgrad steuert Beschreibungen und Taglisten. Für Bildanalyse und Prompt sind `temperature` (1.0), `top_p` (0.95) und `top_k` (64) einstellbar. |
 | MiniMax H3 Prompt Builder, Random Vocab String List, Multi Vocab String List | Setzen lokale Texte und Vokabular zusammen. Beim H3-Builder folgt die Ausgabe dem H3-Promptformat. |
 | Wan 2.2 Video Settings, Wan 2.2 Run Manifest, Wan 2.2 Continuation Plan, Wan 2.2 Continuation Record, Wan 2.2 Continuation Manifest | Erzeugen Einstellungen und Metadaten für TI2V-/Fortsetzungsworkflows anhand von Auflösung, Länge und Iterationen. Die eigentliche Generierung erfolgt in den nachgeschalteten Nodes. |
 | Wan 2.2 TI2V Latent | Erzeugt das Video-Latent für **Wan 2.2 TI2V-5B** mit 48 Kanälen, räumlichem Faktor 16 und zeitlichem Faktor 4. I2V benötigt ein Eingabebild und die passende Wan-2.2-VAE. |
@@ -75,6 +76,7 @@ Bei automatischem Modellwechsel begrenzt `control_filter_list` auch die Modellau
 | Node-ID | Anzeigename | Ausgänge |
 |---|---|---|
 | `OnekoOllamaPromptRefiner` | [Ollama Prompt Refiner (Oneko)](../nodes/ollama_prompt_refiner.py) | `STRING, STRING, STRING, STRING, STRING, STRING, STRING, STRING` |
+| `OnekoOllamaReferencePrompt` | [Ollama Reference Prompt (Oneko)](../nodes/ollama_reference_prompt.py) | `STRING` |
 | `OnekoOllamaHeroPortrait` | [Ollama Hero Portrait (Oneko)](../nodes/ollama_hero_portrait.py) | `STRING positive, STRING negative, STRING character_summary, STRING report, STRING filename_hero_name` |
 | `OnekoOllamaVideoPromptRefiner` | [Ollama Video Prompt Refiner (Oneko)](../nodes/ollama_video_prompt_refiner.py) | `STRING, STRING, STRING` |
 | `OnekoOllamaVisionCaptioner` | [Ollama Vision Captioner (Oneko)](../nodes/ollama_vision_captioner.py) | `STRING, STRING, STRING, STRING, STRING` |
