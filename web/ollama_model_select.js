@@ -1,6 +1,6 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
-import { preserveReferenceRoles } from "./ollama_reference_roles.mjs";
+import { preserveReferenceRoles } from "./ollama_reference_roles.mjs?v=3";
 
 const TARGET_NODES = [
     {

@@ -1,0 +1,778 @@
+{
+  "id": "897ed228-39ba-4392-8e79-2ead99070498",
+  "revision": 1,
+  "last_node_id": 9,
+  "last_link_id": 13,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "EmptyImage",
+      "pos": [
+        25,
+        65
+      ],
+      "size": [
+        240,
+        130
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "Farbreferenz 1",
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "widgets_values": [
+        256,
+        256,
+        1,
+        15016746
+      ],
+      "widgets_values_named": {
+        "width": 256,
+        "height": 256,
+        "batch_size": 1,
+        "color": 15016746
+      }
+    },
+    {
+      "id": 2,
+      "type": "EmptyImage",
+      "pos": [
+        25,
+        310
+      ],
+      "size": [
+        240,
+        130
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "title": "Farbreferenz 2",
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "widgets_values": [
+        256,
+        256,
+        1,
+        1593048
+      ],
+      "widgets_values_named": {
+        "width": 256,
+        "height": 256,
+        "batch_size": 1,
+        "color": 1593048
+      }
+    },
+    {
+      "id": 3,
+      "type": "OnekoOllamaReferencePrompt",
+      "pos": [
+        345,
+        65
+      ],
+      "size": [
+        640,
+        700
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "references.image_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "name": "references.image_2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "links": [
+            3
+          ]
+        },
+        {
+          "name": "word_salad",
+          "type": "STRING",
+          "links": [
+            4,
+            13
+          ]
+        },
+        {
+          "name": "style_anchor",
+          "type": "STRING",
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "left",
+          "type": "STRING",
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "right",
+          "type": "STRING",
+          "links": [
+            7
+          ]
+        },
+        {
+          "name": "top",
+          "type": "STRING",
+          "links": [
+            8
+          ]
+        },
+        {
+          "name": "bottom",
+          "type": "STRING",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoOllamaReferencePrompt"
+      },
+      "widgets_values": [
+        "Ein matter Siebdruck auf braunem Kraftpapier. Links ein Kreis in der Farbe von Bild 1, rechts ein Dreieck in der Farbe von Bild 2. Oben eine dünne schwarze Linie, unten drei kleine schwarze Punkte. Sichtbare Papierfasern an den Rändern.",
+        "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+        "moss_image",
+        "2 Bilder",
+        "Farbpalette",
+        "Links",
+        "Farbpalette",
+        "Rechts",
+        37,
+        "fixed",
+        "http://127.0.0.1:11434",
+        "8192",
+        1,
+        0.95,
+        64,
+        "Ausführlich",
+        "Beides",
+        "Nur Vorgaben"
+      ],
+      "widgets_values_named": {
+        "instruction": "Ein matter Siebdruck auf braunem Kraftpapier. Links ein Kreis in der Farbe von Bild 1, rechts ein Dreieck in der Farbe von Bild 2. Oben eine dünne schwarze Linie, unten drei kleine schwarze Punkte. Sichtbare Papierfasern an den Rändern.",
+        "ollama_model": "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+        "target_profile": "moss_image",
+        "references": "2 Bilder",
+        "references.role_1": "Farbpalette",
+        "references.position_1": "Links",
+        "references.role_2": "Farbpalette",
+        "references.position_2": "Rechts",
+        "seed": 37,
+        "control_after_generate": "fixed",
+        "ollama_url": "http://127.0.0.1:11434",
+        "context_length": "8192",
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "detail_level": "Ausführlich",
+        "output_mode": "Beides",
+        "fill_mode": "Nur Vorgaben"
+      }
+    },
+    {
+      "id": 4,
+      "type": "PreviewAny",
+      "pos": [
+        345,
+        885
+      ],
+      "size": [
+        640,
+        350
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "title": "Direkter Prompt",
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": [],
+      "widgets_values_named": {}
+    },
+    {
+      "id": 5,
+      "type": "OnekoOllamaPromptRefiner",
+      "title": "MOSS Prompt Refiner (Oneko)",
+      "pos": [
+        1160,
+        65
+      ],
+      "size": [
+        660,
+        700
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "word_salad",
+          "type": "STRING",
+          "widget": {
+            "name": "word_salad"
+          },
+          "link": 4
+        },
+        {
+          "name": "ollama_url",
+          "type": "STRING",
+          "widget": {
+            "name": "ollama_url"
+          },
+          "link": null
+        },
+        {
+          "name": "ollama_model",
+          "type": "COMBO",
+          "widget": {
+            "name": "ollama_model"
+          },
+          "link": null
+        },
+        {
+          "name": "target_profile",
+          "type": "COMBO",
+          "widget": {
+            "name": "target_profile"
+          },
+          "link": null
+        },
+        {
+          "name": "seed",
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "name": "temperature",
+          "type": "FLOAT",
+          "widget": {
+            "name": "temperature"
+          },
+          "link": null
+        },
+        {
+          "name": "top_p",
+          "type": "FLOAT",
+          "widget": {
+            "name": "top_p"
+          },
+          "link": null
+        },
+        {
+          "name": "style_cluster",
+          "type": "INT",
+          "widget": {
+            "name": "style_cluster"
+          },
+          "link": null
+        },
+        {
+          "name": "timeout_seconds",
+          "type": "INT",
+          "widget": {
+            "name": "timeout_seconds"
+          },
+          "link": null
+        },
+        {
+          "name": "context_length",
+          "type": "COMBO",
+          "widget": {
+            "name": "context_length"
+          },
+          "link": null
+        },
+        {
+          "name": "style_anchor",
+          "type": "STRING",
+          "widget": {
+            "name": "style_anchor"
+          },
+          "link": 5
+        },
+        {
+          "name": "left",
+          "type": "STRING",
+          "widget": {
+            "name": "left"
+          },
+          "link": 6
+        },
+        {
+          "name": "right",
+          "type": "STRING",
+          "widget": {
+            "name": "right"
+          },
+          "link": 7
+        },
+        {
+          "name": "top",
+          "type": "STRING",
+          "widget": {
+            "name": "top"
+          },
+          "link": 8
+        },
+        {
+          "name": "bottom",
+          "type": "STRING",
+          "widget": {
+            "name": "bottom"
+          },
+          "link": 9
+        },
+        {
+          "name": "fallback_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "fallback_mode"
+          },
+          "link": null
+        },
+        {
+          "name": "pipeline_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "pipeline_mode"
+          },
+          "link": null
+        },
+        {
+          "name": "unload_after_run",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "unload_after_run"
+          },
+          "link": null
+        },
+        {
+          "name": "prompt_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "prompt_mode"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "STRING",
+          "slot_index": 0,
+          "links": [
+            10
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": [
+            11
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": [
+            12
+          ]
+        },
+        {
+          "name": "base_prompt",
+          "type": "STRING",
+          "slot_index": 3,
+          "links": []
+        },
+        {
+          "name": "foreground_prompt",
+          "type": "STRING",
+          "slot_index": 4,
+          "links": []
+        },
+        {
+          "name": "background_prompt",
+          "type": "STRING",
+          "slot_index": 5,
+          "links": []
+        },
+        {
+          "name": "plan_json",
+          "type": "STRING",
+          "slot_index": 6,
+          "links": []
+        },
+        {
+          "name": "review_json",
+          "type": "STRING",
+          "slot_index": 7,
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoOllamaPromptRefiner"
+      },
+      "widgets_values": [
+        "",
+        "http://127.0.0.1:11434",
+        "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+        "moss_image",
+        37,
+        "fixed",
+        0.65,
+        0.95,
+        430,
+        400,
+        "8192",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "adaptive",
+        "single",
+        true,
+        "strict"
+      ],
+      "widgets_values_named": {
+        "word_salad": "",
+        "ollama_url": "http://127.0.0.1:11434",
+        "ollama_model": "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+        "target_profile": "moss_image",
+        "seed": 37,
+        "control_after_generate": "fixed",
+        "temperature": 0.65,
+        "top_p": 0.95,
+        "style_cluster": 430,
+        "timeout_seconds": 400,
+        "context_length": "8192",
+        "style_anchor": "",
+        "left": "",
+        "right": "",
+        "top": "",
+        "bottom": "",
+        "fallback_mode": "adaptive",
+        "pipeline_mode": "single",
+        "unload_after_run": true,
+        "prompt_mode": "strict"
+      }
+    },
+    {
+      "id": 6,
+      "type": "PreviewAny",
+      "title": "MOSS · Positiver Prompt",
+      "pos": [
+        1950,
+        65
+      ],
+      "size": [
+        615,
+        450
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 7,
+      "type": "PreviewAny",
+      "title": "MOSS · Negativer Prompt",
+      "pos": [
+        1950,
+        604
+      ],
+      "size": [
+        615,
+        220
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 11
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 8,
+      "type": "PreviewAny",
+      "title": "MOSS · Bericht",
+      "pos": [
+        1950,
+        913
+      ],
+      "size": [
+        615,
+        322
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 12
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 9,
+      "type": "PreviewAny",
+      "pos": [
+        1160,
+        885
+      ],
+      "size": [
+        660,
+        350
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "title": "Präprompt · Gesamtszene",
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": [],
+      "widgets_values_named": {}
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      1,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "STRING"
+    ],
+    [
+      4,
+      3,
+      1,
+      5,
+      0,
+      "STRING"
+    ],
+    [
+      5,
+      3,
+      2,
+      5,
+      10,
+      "STRING"
+    ],
+    [
+      6,
+      3,
+      3,
+      5,
+      11,
+      "STRING"
+    ],
+    [
+      7,
+      3,
+      4,
+      5,
+      12,
+      "STRING"
+    ],
+    [
+      8,
+      3,
+      5,
+      5,
+      13,
+      "STRING"
+    ],
+    [
+      9,
+      3,
+      6,
+      5,
+      14,
+      "STRING"
+    ],
+    [
+      10,
+      5,
+      0,
+      6,
+      0,
+      "STRING"
+    ],
+    [
+      11,
+      5,
+      1,
+      7,
+      0,
+      "STRING"
+    ],
+    [
+      12,
+      5,
+      2,
+      8,
+      0,
+      "STRING"
+    ],
+    [
+      13,
+      3,
+      1,
+      9,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.54,
+      "offset": [
+        110,
+        145
+      ]
+    },
+    "frontendVersion": "1.61.13"
+  },
+  "version": 0.4
+}

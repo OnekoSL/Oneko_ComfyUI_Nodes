@@ -1,11 +1,13 @@
 import base64
 import io
 import json
+from pathlib import Path
 from unittest.mock import Mock
 
 import numpy as np
 from PIL import Image
 import pytest
+from comfy_execution.graph_utils import ExecutionBlocker
 
 from Oneko_ComfyUI_Nodes.nodes import ollama_reference_prompt as ref
 
@@ -25,8 +27,27 @@ def test_default_model_and_paired_image_inputs(monkeypatch):
     assert set(schema["target_profile"][1]["options"]) == set(ref.PROFILE_STYLE) == set(ref.TARGET_PROFILES)
     pair = schema["references"][1]["options"][0]
     assert pair["key"] == "2 Bilder"
-    assert list(pair["inputs"]["optional"]) == ["image_1", "role_1", "image_2", "role_2"]
+    assert list(pair["inputs"]["optional"]) == [
+        "image_1", "role_1", "position_1", "image_2", "role_2", "position_2"]
+    for group in schema["references"][1]["options"]:
+        for number in range(1, int(group["key"].split()[0]) + 1):
+            fields = group["inputs"]["optional"]
+            socket, widget = fields[f"role_{number}"]
+            assert socket == "STRING" and widget["widgetType"] == "COMBO"
+            assert widget["display_name"] == f"Rolle für Bild {number}"
+            assert widget["default"] == ("Hintergrund" if number == 2 else "Motiv")
+            assert set(widget["options"]) == set(ref.ROLE_GUIDANCE)
+            assert {"Hintergrund", "Style", "Szene", "Person", "Farbpalette"} <= set(widget["options"])
+            assert len(widget["options"]) == 12
+            kind, config = fields[f"position_{number}"]
+            assert kind == "COMBO" and config["default"] == "Automatisch"
+            assert config["options"] == ["Automatisch", "Links", "Rechts", "Oben", "Unten", "Mitte"]
+    assert schema["instruction"][1]["display_name"] == "Gewünschte Szene"
     optional = inputs["optional"]
+    assert optional["output_mode"][1]["default"] == "Prompt"
+    assert optional["fill_mode"][1]["default"] == "Nur Vorgaben"
+    assert tuple(ref.OnekoOllamaReferencePrompt.RETURN_NAMES) == (
+        "prompt", "word_salad", "style_anchor", "left", "right", "top", "bottom")
     assert {key: optional[key][1]["default"] for key in ("temperature", "top_p", "top_k", "detail_level")} == {
         "temperature": 1.0, "top_p": 0.95, "top_k": 64, "detail_level": "Ausführlich",
     }
@@ -37,7 +58,7 @@ def test_separate_images_batch_roles_and_final_prompt(monkeypatch):
     def respond(request, timeout):
         body = json.loads(request.data)
         calls.append(body)
-        msg = body["messages"][0]
+        msg = body["messages"][-1]
         if "images" in msg:
             assert len(msg["images"]) == 1
             with Image.open(io.BytesIO(base64.b64decode(msg["images"][0]))) as im:
@@ -60,32 +81,94 @@ def test_separate_images_batch_roles_and_final_prompt(monkeypatch):
     sampling = {"temperature": 0.63, "top_p": 0.82, "top_k": 23}
     out = ref.OnekoOllamaReferencePrompt.execute("Papier", "selected:q6", "wan2_2_video", refs, seed=76,
                                                  detail_level="Sehr ausführlich", **sampling)
-    assert out.result == ("The finished prompt.",)
+    assert out.result[0] == "The finished prompt."
+    assert len(out.result) == 7 and all(isinstance(v, ExecutionBlocker) for v in out.result[1:])
     assert len(calls) == 4
     assert all(c["model"] == "selected:q6" and c["think"] is False and c["options"]["seed"] == 76 for c in calls)
     assert all({k: c["options"][k] for k in sampling} == sampling for c in calls)
     assert all("Papier" in c["messages"][0]["content"] for c in calls[:3])
     assert [c["messages"][0]["content"].rsplit("Assigned role: ", 1)[1] for c in calls[:3]] == [
         "Motiv links", "Motiv rechts", "Nur Lichtführung und Farbpalette übernehmen."]
-    final = calls[-1]["messages"][0]
+    system, final = calls[-1]["messages"]
+    assert system["role"] == "system" and final["role"] == "user"
     assert "images" not in final and "unrelated object" not in final["content"]
     assert "source saucer" not in final["content"]
     assert ref.PROFILE_STYLE["wan2_2_video"] in final["content"]
     assert ref.DETAIL_GUIDANCE["Sehr ausführlich"]["prose"] in final["content"]
     source, _ = json.JSONDecoder().raw_decode(final["content"].split("observations:\n", 1)[1])
-    assert source == {"instruction": "Papier", "references": [
+    assert final["content"].endswith("Requested scene:\nPapier")
+    assert source == [
         {"image": "image_2[1]", "role": "Motiv links", "details": "red"},
         {"image": "image_2[2]", "role": "Motiv rechts", "details": "blue"},
         {"image": "image_10", "role": "Nur Lichtführung und Farbpalette übernehmen.", "details": ["green"]},
-    ]}
+    ]
     unload.assert_called_once_with(ref.DEFAULT_OLLAMA_URL, "selected:q6")
 
 
 def test_one_role_can_cover_a_batch_and_mismatched_lists_fail():
     batch = np.stack([image(0), image(1)])
-    assert [role for _, role, _ in ref._reference_frames({"image_1": batch, "role_1": "Licht"})] == ["Licht", "Licht"]
+    defaults = {"image_1": image(1), "image_2": image(0)}
+    assert [role for _, role, _, _ in ref._reference_frames(defaults)] == ["Motiv", "Hintergrund"]
+    assert [role for _, role, _, _ in ref._reference_frames({"image_1": batch, "role_1": "Licht"})] == ["Licht", "Licht"]
     with pytest.raises(ValueError, match="role_1"):
         list(ref._reference_frames({"image_1": batch, "role_1": "a\nb\nc"}))
+
+
+def test_people_follow_assigned_sides_and_written_scene(monkeypatch):
+    chat = Mock(side_effect=[{"hair": "short gray hair"}, {"hair": "long red hair"},
+                             "The woman on the left hands over a hat."])
+    monkeypatch.setattr(ref, "_chat_text", chat)
+    monkeypatch.setattr(ref, "_ollama_model_capabilities", lambda *args: {"vision"})
+    monkeypatch.setattr(ref, "_unload_ollama_model", Mock())
+    refs = {"image_1": image(1), "role_1": "Person rechts", "image_2": image(0), "role_2": "Person links"}
+    scene = "Die Frau links reicht der Frau rechts einen blauen Hut."
+    out = ref.OnekoOllamaReferencePrompt.execute(scene, "test", "moss_image", refs)
+    assert out.result[0] == "The woman on the left hands over a hat."
+    observation1, observation2, synthesis = chat.call_args_list
+    assert observation1.args[3] == observation2.args[3] == "portrait"
+    assert scene not in observation1.args[2]["content"]
+    assert observation1.args[2]["content"] == observation2.args[2]["content"]
+    assert observation1.args[2]["content"].endswith("Assigned role: portrait")
+    content = synthesis.args[2]["content"]
+    evidence, _ = json.JSONDecoder().raw_decode(content.split("observations:\n", 1)[1])
+    assert [(n["placement"], n["details"]["hair"]) for n in evidence] == [
+        ("right", "short gray hair"), ("left", "long red hair")]
+    assert [n["role"] for n in evidence] == ["person", "person"]
+    assert "Requested scene:\n" + scene in content
+    assert "conflicts, use the written scene" in content
+
+
+@pytest.mark.parametrize("role", list(ref.ROLE_GUIDANCE))
+def test_selected_role_limits_evidence_and_supports_image_only_prompts(monkeypatch, role):
+    chat = Mock(return_value="visible detail")
+    monkeypatch.setattr(ref, "_chat_text", chat)
+    frame = image(1)
+    frame[0, 0, 1] = 0.4
+    note = ref._observe_reference("image_1", role, frame, "", ref.DEFAULT_OLLAMA_URL, ref.DEFAULT_MODEL, {})
+    assert note["use_only"] == ref.ROLE_GUIDANCE[role]
+    assert note["role"] == ("person" if role == "Person" else role)
+    if role in ref.PORTRAIT_ROLES:
+        assert chat.call_args.args[3] == "portrait"
+    else:
+        assert note["use_only"] in chat.call_args.args[2]["content"]
+    if role == "Style":
+        assert chat.call_args.args[3] == "style"
+    if role in {"Licht", "Farbpalette", "Pose", "Kameraperspektive"}:
+        assert chat.call_args.args[3] == "attributes"
+    message = ref._scene_message("", [note], "z_image", "Use natural prose.")
+    assert "Requested scene:" not in message["content"]
+    assert "visible detail" in message["content"]
+    assert ("Replace palette references with actual colors" in message["content"]) == (role == "Farbpalette")
+
+
+def test_source_uniform_and_inscription_are_not_part_of_the_portrait(monkeypatch):
+    observed = {"face": "oval face", "hair": "short brown hair",
+                "outfit": "orange jumpsuit", "inscription": "Name on patch"}
+    post = Mock(return_value={"done": True, "message": {"content": json.dumps(observed)}})
+    monkeypatch.setattr(ref, "_post_chat", post)
+    result = ref._chat_text(ref.DEFAULT_OLLAMA_URL, ref.DEFAULT_MODEL, {"role": "user"}, "portrait", {})
+    assert set(post.call_args.args[1]["format"]["required"]) == {"face", "hair"}
+    assert result == {"face": "oval face", "hair": "short brown hair"}
 
 
 def test_uncertain_transcriptions_do_not_reach_synthesis(monkeypatch):
@@ -134,7 +217,7 @@ def test_target_heading_and_single_sentence_output(monkeypatch, brief, expected)
     monkeypatch.setattr(ref, "_chat_text", Mock(return_value="Anima: A red lantern. Rain falls."))
     monkeypatch.setattr(ref, "_unload_ollama_model", Mock())
     out = ref.OnekoOllamaReferencePrompt.execute(brief, "model", "anima", {})
-    assert out.result == (expected,)
+    assert out.result[0] == expected
 
 
 def test_text_only_works_with_a_text_model(monkeypatch):
@@ -142,7 +225,7 @@ def test_text_only_works_with_a_text_model(monkeypatch):
     monkeypatch.setattr(ref, "_chat_text", chat)
     monkeypatch.setattr(ref, "_unload_ollama_model", Mock())
     out = ref.OnekoOllamaReferencePrompt.execute("Zeichnung", "text:local", "illustrious", {"references": "0 Bilder"})
-    assert out.result == ("graphic illustration",)
+    assert out.result[0] == "graphic illustration"
     message = chat.call_args.args[2]
     assert "images" not in message and ref.PROFILE_STYLE["illustrious"] in message["content"]
     assert ref.DETAIL_GUIDANCE["Ausführlich"]["tags"] in message["content"]
@@ -223,3 +306,188 @@ def test_truncated_visual_answer_retries_with_room_for_reasoning(monkeypatch):
                            options)
     assert value == "red circle"
     assert attempts == [options, {**options, "num_predict": 1628}]
+
+
+def test_legacy_batch_positions_and_manual_position_override():
+    refs = {"image_1": np.stack([image(0), image(1), image(2)]),
+            "role_1": "Person rechts\nPerson mittig\nPerson links"}
+    assert [(role, placement) for _, role, _, placement in ref._reference_frames(refs)] == [
+        ("Person", "right"), ("Person", "center"), ("Person", "left")]
+    refs["position_1"] = "Oben"
+    assert [placement for *_, placement in ref._reference_frames(refs)] == ["top"] * 3
+    refs["position_1"] = "unknown"
+    with pytest.raises(ValueError, match="Position"):
+        list(ref._reference_frames(refs))
+
+
+def _response(values):
+    return {"done": True, "message": {"content": json.dumps(values)}}
+
+
+@pytest.fixture
+def offline(monkeypatch):
+    chat = Mock()
+    monkeypatch.setattr(ref, "_post_chat", chat)
+    monkeypatch.setattr(ref, "_ollama_model_capabilities", lambda *args: {"vision"})
+    monkeypatch.setattr(ref, "_unload_ollama_model", Mock())
+    return chat
+
+
+def _notes(**changes):
+    values = dict(word_salad="Two people exchange a letter at a station.", style_anchor="Watercolor",
+                  left="red hair", right="short gray hair, green coat", top="", bottom="")
+    return {**values, **changes}
+
+
+@pytest.mark.parametrize("mode", ["Präprompt", "Beides"])
+def test_one_synthesis_for_all_active_fields_and_combined_references(offline, mode):
+    inputs = {}
+    for i, (role, position) in enumerate([("Hintergrund", "Automatisch"), ("Person", "Rechts"), ("Person", "Links"),
+                                           ("Kleidung", "Rechts"), ("Style", "Automatisch")], 1):
+        inputs.update({f"image_{i}": image(i % 3), f"role_{i}": role, f"position_{i}": position})
+    result = _notes()
+    if mode == "Beides":
+        result["prompt"] = "MOSS-Image: The two people exchange a letter."
+    offline.side_effect = [
+        _response({"details": "station", "source_only": ""}),
+        _response({"face": "oval", "hair": "gray"}),
+        _response({"face": "round", "hair": "red"}),
+        _response({"details": "green coat", "source_only": ""}),
+        _response({"medium": "Watercolor", "rendering": "wet on wet"}),
+        _response(result),
+    ]
+    text = "Die Person aus Bild 2 steht links. Sie reicht der anderen einen Brief."
+    out = ref.OnekoOllamaReferencePrompt.execute(text, "vision", "moss_image", inputs, seed=907,
+                                                detail_level="Kompakt", output_mode=mode).result
+    assert len(out) == 7
+    assert tuple(result[k] for k in ref.REFINER_KEYS) == out[1:]
+    if mode == "Beides":
+        assert out[0] == "The two people exchange a letter."
+    else:
+        assert isinstance(out[0], ExecutionBlocker) and out[0].message is None
+    assert offline.call_count == 6
+    for call in offline.call_args_list[:-1]:
+        assert len(call.args[1]["messages"][0]["images"]) == 1
+    data = offline.call_args.args[1]
+    assert data["options"]["seed"] == 907
+    assert set(data["format"]["properties"]) == set(result)
+    assert set(data["format"]["required"]) == set(result)
+    for name in ("left", "right", "style_anchor"):
+        assert data["format"]["properties"][name]["minLength"] == 1
+        assert "minLength" not in ref.RESPONSE_FIELDS["preprompt"][name]
+    msg = data["messages"][-1]
+    assert "images" not in msg and text in msg["content"]
+    evidence, _ = json.JSONDecoder().raw_decode(msg["content"].split("observations:\n", 1)[1])
+    assert [e.get("placement") for e in evidence] == [None, "right", "left", "right", None]
+    assert evidence[4]["details"] == {"medium": "Watercolor", "rendering": "wet on wet"}
+    assert "override conflicting position" in msg["content"]
+    assert 'right person\'s clothes and accessories: "green coat"' in msg["content"]
+    assert msg["content"].index(text) < msg["content"].index("Fixed right:")
+    assert all(text not in call.args[1]["messages"][0]["content"] for call in offline.call_args_list[:-1])
+    assert ref.NOTE_DETAIL["Kompakt"] in msg["content"]
+
+
+def test_center_pose_and_clothes_share_their_subject_without_moving_other_figures():
+    rules = ref._placement_instructions([
+        {"role": "person", "placement": "center", "image": "image_1"},
+        {"role": "person", "placement": "right", "image": "image_2"},
+        {"role": "Pose", "placement": "center", "image": "image_3", "details": ["kneeling"]},
+        {"role": "Kleidung", "placement": "center", "image": "image_4", "details": "blue jacket"},
+    ])
+    assert "center person's pose" in rules and "center person's clothes" in rules
+    assert "right person's clothes" not in rules
+    assert "Fixed right: image_2" in rules
+
+
+@pytest.mark.parametrize("profile", ["pony_v6", "illustrious"])
+def test_tag_profiles_include_spatial_evidence_in_global_text(offline, profile):
+    result = _notes(top="white clouds", bottom="a pair of boots")
+    offline.return_value = _response(result)
+    out = ref.OnekoOllamaReferencePrompt.execute("Brief", "model", profile, {}, output_mode="Präprompt",
+                                                fill_mode="Alle Felder ergänzen").result
+    message = offline.call_args.args[1]["messages"][-1]["content"]
+    assert "upper background" in message and "foreground, surface or shadows" in message
+    for key in ref.SPATIAL_INPUT_KEYS:
+        assert result[key] in out[1]
+    assert out[2:] == tuple(result[k] for k in ref.REFINER_KEYS[1:])
+
+
+@pytest.mark.parametrize("bad", [
+    {"word_salad": "incomplete"}, _notes(left=22), _notes(word_salad=" "), _notes(extra="unwanted"),
+    _notes(top="none", bottom="sand"), _notes(top="clouds", bottom=""),
+])
+def test_bad_notes_are_corrected_once_and_do_not_repeat_image_analysis(offline, bad):
+    repaired = _notes(top="sky", bottom="grass")
+    offline.side_effect = [_response({"face": "oval", "hair": "red"}), _response(bad), _response(repaired)]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        "Zwei Personen", "test", "moss_image", {"image_1": image(1), "role_1": "Person", "position_1": "Links"},
+        output_mode="Präprompt", fill_mode="Alle Felder ergänzen").result
+    assert out[1:] == tuple(repaired[k] for k in ref.REFINER_KEYS)
+    assert offline.call_count == 3
+    assert "Correct the previous error" in offline.call_args.args[1]["messages"][-1]["content"]
+
+
+def test_empty_assigned_position_is_an_error_after_one_correction(offline):
+    offline.side_effect = [_response({"face": "oval", "hair": "red"}), _response(_notes(left="")), _response(_notes(left=""))]
+    with pytest.raises(RuntimeError, match="Korrektur.*left"):
+        ref.OnekoOllamaReferencePrompt.execute(
+            "Zwei Personen", "model", "moss_image", {"image_1": image(1), "role_1": "Person", "position_1": "Links"},
+            output_mode="Präprompt")
+    assert offline.call_count == 3
+    ref._unload_ollama_model.assert_called_once()
+
+
+def test_unassigned_regions_stay_empty_even_when_the_model_fills_the_frame(offline):
+    offline.return_value = _response(_notes(top="Invented upper wall", bottom="Invented floor"))
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        "Zwei Personen, eine links, eine rechts, vor einer Mauer.", "test", "moss_image", {},
+        output_mode="Präprompt").result
+    assert out[3:5] == ("red hair", "short gray hair, green coat")
+    assert out[5:] == ("", "")
+    properties = offline.call_args.args[1]["format"]["properties"]
+    assert properties["top"]["enum"] == properties["bottom"]["enum"] == [""]
+    assert "enum" not in properties["right"]
+    assert "enum" not in ref.RESPONSE_FIELDS["preprompt"]["top"]
+
+
+def test_automatic_scene_legacy_positions_and_fill_policy():
+    notes = [
+        {"role": "Kleidung", "placement": "right"},
+        {"role": "Hintergrund", "details": "brick texture extending to the bottom"},
+        {"role": "Szene", "details": "a white balloon floating overhead"},
+        {"role": "Baum auf der linken Seite"},
+        {"role": "Style", "details": ["ink"]},
+    ]
+    assert ref._note_requirements("", notes, "Nur Vorgaben") == (("style_anchor", "right"), ("bottom",))
+    assert ref._note_requirements("Am unteren Rand Gras", notes, "Nur Vorgaben")[1] == ()
+    assert ref._note_requirements("", [], "Alle Felder ergänzen") == (ref.REFINER_KEYS, ())
+    assert ref._note_requirements("Ein Tisch in der Mitte.", [], "Nur Vorgaben")[1] == ref.SPATIAL_INPUT_KEYS
+
+
+def test_explicit_swatch_position_wins_over_legacy_role(offline):
+    note = ref._observe_reference("image_2", "Farbe des Kreises links", image(0), "",
+                                  ref.DEFAULT_OLLAMA_URL, ref.DEFAULT_MODEL, {}, "bottom")
+    assert note["placement"] == "bottom" and "#FF0000" in note["details"][0]
+    offline.assert_not_called()
+
+
+def test_refiner_example_connects_all_six_strings_and_previews():
+    filename = Path(__file__).resolve().parents[1] / "examples" / "oneko_ollama_reference_refiner.json"
+    graph = json.loads(filename.read_text(encoding="utf-8"))
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    source = next(n for n in nodes.values() if n["type"] == "OnekoOllamaReferencePrompt")
+    target = next(n for n in nodes.values() if n["type"] == "OnekoOllamaPromptRefiner")
+    assert source["widgets_values_named"]["output_mode"] == "Beides"
+    for node in (source, target):
+        assert node["widgets_values_named"]["target_profile"] == "moss_image"
+        assert node["widgets_values"] == list(node["widgets_values_named"].values())
+    attached = []
+    for link, start, output, end, socket, kind in graph["links"]:
+        origin = nodes[start]["outputs"][output]
+        dest = nodes[end]["inputs"][socket]
+        assert link in origin["links"] and dest["link"] == link
+        if end == target["id"]:
+            assert start == source["id"] and kind == "STRING"
+            assert origin["name"] == dest["name"] == ref.OUTPUT_KEYS[output]
+            attached.append(dest["name"])
+    assert tuple(attached) == ref.REFINER_KEYS

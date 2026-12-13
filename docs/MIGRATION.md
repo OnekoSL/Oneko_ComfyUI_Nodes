@@ -1,5 +1,11 @@
 # Migration zu Oneko
 
+## Ollama Reference Prompt mit Positionen und Refiner-Ausgängen
+
+Die Node-ID und `prompt` an Ausgang 0 bleiben erhalten. Die Ausgänge 1 bis 6 heißen `word_salad`, `style_anchor`, `left`, `right`, `top` und `bottom`. Alte Workflows starten mit `output_mode=Prompt` und `fill_mode=Nur Vorgaben`. Aktiviere **Beides**, wenn du den bisherigen Prompt und die sechs neuen Ausgänge zugleich nutzen möchtest. Nicht aktive Ausgänge überspringen ihre nachfolgenden Zweige.
+
+Beim Laden werden **Person links**, **Person mittig** und **Person rechts** automatisch zu **Person** mit der passenden Position. Die neue Eingabe `references.position_N` ist sonst **Automatisch**. Gespeicherte freie Rollen bleiben als Auswahl erhalten, einschließlich mehrzeiliger Batchrollen. Bestehende STRING-Verbindungen und API-Werte an `references.role_N` funktionieren weiterhin. Nach dem Update ComfyUI neu starten und die Browserseite mit **Strg+F5** aktualisieren. [Beispiele und Rollen](../examples/README.md#ollama-reference-prompt)
+
 ## Ollama: bestätigte Entladung vor dem nächsten Schritt
 
 Mit `unload_after_run=true` warten die Oneko-Ollama-Nodes nach dem Entladebefehl, bis das verwendete Modell aus Ollamas Liste geladener Modelle verschwunden ist. Entladen und Prüfen teilen sich maximal zehn Sekunden, bei kleinerem `timeout_seconds` entsprechend weniger. Fehler oder ein Timeout stoppen den Auftrag, statt den nächsten Schritt mit unbestätigter Speicherfreigabe zu starten. Andere geladene Modelle werden nicht entladen. `unload_after_run=false`, Eingänge und Ausgänge bleiben unverändert. Die Änderung benötigt einen ComfyUI-Neustart nach Abschluss laufender Aufträge.

@@ -6,7 +6,11 @@ Oneko basiert auf einer ausgewählten Teilmenge der bisherigen eigenen Sammlung.
 
 ## Ollama Reference Prompt
 
-Für **Ollama-Modell** empfehlen wir **Gemma-4-E4B-Uncensored-HauhauCS-Aggressive** in der 6-Bit-Variante `Q6_K_P`. Es ist in der Node voreingestellt, wertet Fotos gemäß ihrer Bildrolle aus und schreibt aus den Referenzen und deiner Anweisung einen englischen Prompt. Unter **Zielmodell** wählst du das Promptformat für dein Bild- oder Videomodell. [Modellkarte auf Hugging Face](https://huggingface.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive) · [Beispiel mit zwei Bildrollen](examples/oneko_ollama_reference_prompt.json)
+Beschreibe in **Gewünschte Szene** direkt den Bildinhalt oder den Ablauf des Videos. Pro Bild wählst du eine Rolle und eine Position. Eine feste Position hat Vorrang vor Ortsangaben im Text. **Automatisch** folgt der Szenenbeschreibung. Bei Handlung, Aussehen und Kleidung entscheidet dein Text.
+
+Mit **Ausgabe** wählst du zwischen einem fertigen **Prompt**, sechs einzelnen Texten für den Ollama Prompt Refiner (**Präprompt**) oder **Beides**. [Rollen und Bedienung](examples/README.md#ollama-reference-prompt) · [Zwei Farbreferenzen](examples/oneko_ollama_reference_prompt.json) · [Vollständig verkabelter MOSS-Refiner](examples/oneko_ollama_reference_refiner.json)
+
+Als **Ollama-Modell** empfehlen wir **Gemma-4-E4B-Uncensored-HauhauCS-Aggressive** in der 6-Bit-Variante `Q6_K_P`. Dieses Modell ist in der Node voreingestellt. [Modellkarte auf Hugging Face](https://huggingface.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive)
 
 Mit diesem Befehl installierst du das empfohlene Modell in deinem lokalen Ollama.
 

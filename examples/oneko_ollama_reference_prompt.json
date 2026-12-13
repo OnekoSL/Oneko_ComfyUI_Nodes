@@ -1,6 +1,6 @@
 {
   "id": "6856e26a-b84e-48de-906d-85c8e7f7584f",
-  "revision": 0,
+  "revision": 1,
   "last_node_id": 4,
   "last_link_id": 3,
   "nodes": [
@@ -94,8 +94,8 @@
         65
       ],
       "size": [
-        540,
-        580
+        640,
+        700
       ],
       "flags": {},
       "order": 2,
@@ -121,49 +121,87 @@
           "links": [
             3
           ]
+        },
+        {
+          "name": "word_salad",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "style_anchor",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "left",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "right",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "top",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "bottom",
+          "type": "STRING",
+          "links": null
         }
       ],
       "properties": {
         "Node name for S&R": "OnekoOllamaReferencePrompt"
       },
       "widgets_values": [
-        "Gestalte einen zweifarbigen Siebdruck auf braunem Kraftpapier. Übernimm aus jeder Referenz die Farbe für die zugewiesene Form. Beschreibe die Platzierung, die gedruckten Kanten, den Farbauftrag und die sichtbaren Papierfasern.",
+        "Zweifarbiger Siebdruck auf braunem Kraftpapier. Links ein Kreis in der Farbe von Bild 1, rechts ein Dreieck in der Farbe von Bild 2. Die Druckfarbe ist matt, an den Kanten sind einzelne Papierfasern sichtbar.",
         "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
         "z_image",
         "2 Bilder",
-        "Farbe des Kreises links",
-        "Farbe des Dreiecks rechts",
+        "Farbpalette",
+        "Links",
+        "Farbpalette",
+        "Rechts",
         37,
         "fixed",
         "http://127.0.0.1:11434",
         "8192",
-        1.0,
+        1,
         0.95,
         64,
-        "Ausführlich"
+        "Ausführlich",
+        "Prompt",
+        "Nur Vorgaben"
       ],
       "widgets_values_named": {
-        "instruction": "Gestalte einen zweifarbigen Siebdruck auf braunem Kraftpapier. Übernimm aus jeder Referenz die Farbe für die zugewiesene Form. Beschreibe die Platzierung, die gedruckten Kanten, den Farbauftrag und die sichtbaren Papierfasern.",
+        "instruction": "Zweifarbiger Siebdruck auf braunem Kraftpapier. Links ein Kreis in der Farbe von Bild 1, rechts ein Dreieck in der Farbe von Bild 2. Die Druckfarbe ist matt, an den Kanten sind einzelne Papierfasern sichtbar.",
         "ollama_model": "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
         "target_profile": "z_image",
         "references": "2 Bilder",
-        "references.role_1": "Farbe des Kreises links",
-        "references.role_2": "Farbe des Dreiecks rechts",
+        "references.role_1": "Farbpalette",
+        "references.position_1": "Links",
+        "references.role_2": "Farbpalette",
+        "references.position_2": "Rechts",
         "seed": 37,
         "control_after_generate": "fixed",
         "ollama_url": "http://127.0.0.1:11434",
         "context_length": "8192",
-        "temperature": 1.0,
+        "temperature": 1,
         "top_p": 0.95,
         "top_k": 64,
-        "detail_level": "Ausführlich"
+        "detail_level": "Ausführlich",
+        "output_mode": "Prompt",
+        "fill_mode": "Nur Vorgaben"
       }
     },
     {
       "id": 4,
       "type": "PreviewAny",
       "pos": [
-        975,
+        1050,
         65
       ],
       "size": [
@@ -231,7 +269,7 @@
         65
       ]
     },
-    "frontendVersion": "1.59.15"
+    "frontendVersion": "1.61.13"
   },
   "version": 0.4
 }

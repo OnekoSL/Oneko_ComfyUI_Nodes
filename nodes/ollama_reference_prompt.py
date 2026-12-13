@@ -5,16 +5,19 @@ import urllib.error
 import urllib.request
 
 from comfy_api.latest import io
+from comfy_execution.graph_utils import ExecutionBlocker
 from PIL import ImageColor
 
 from .ollama_prompt_refiner import (
     DEFAULT_OLLAMA_URL,
     DEFAULT_STYLE_CLUSTER,
     OLLAMA_CONTEXT_LENGTH_CHOICES,
+    SPATIAL_INPUT_KEYS,
     TARGET_PROFILES,
     _normalize_generate_url,
     _ollama_model_capabilities,
     _ollama_model_names,
+    _spatial_fallback_text,
     _unload_ollama_model,
 )
 from .ollama_vision_captioner import _image_tensor_to_pil, _image_to_base64_jpeg
@@ -27,7 +30,50 @@ DEFAULT_TOP_K = 64
 DEFAULT_DETAIL = "Ausführlich"
 MAX_SOCKETS = 16
 TIMEOUT_SECONDS = 240
+OUTPUT_MODES = ("Prompt", "Präprompt", "Beides")
+FILL_MODES = ("Nur Vorgaben", "Alle Felder ergänzen")
+REFINER_KEYS = ("word_salad", "style_anchor", *SPATIAL_INPUT_KEYS)
+OUTPUT_KEYS = ("prompt", *REFINER_KEYS)
+POSITIONS = {"Automatisch": None, "Links": "left", "Rechts": "right", "Oben": "top",
+             "Unten": "bottom", "Mitte": "center"}
+LEGACY_PEOPLE = {"Person links": "Links", "Person mittig": "Mitte", "Person rechts": "Rechts"}
+ROLE_GUIDANCE = {
+    "Motiv": "The principal subject or object, its distinctive shape, appearance, materials and markings.",
+    "Hintergrund": "Only the environment behind the subject, its surfaces, depth and distant features. "
+                   "Exclude foreground objects and people.",
+    "Style": "Identify the actual medium first, e.g. photography or a specific illustration technique. "
+             "Give concrete visible characteristics of the rendering. Exclude subjects, lettering and setting.",
+    "Szene": "The overall situation, setting, staging, activity and spatial relationships. "
+             "Adapt them to the people and action in the written scene.",
+    "Person": "Use this face and hair for one person. Combine with their assigned outfit and pose.",
+    "Farbpalette": "Only the dominant and accent color names, tones and their relative proportions. "
+                   "Exclude light direction, materials, object names and locations.",
+    "Licht": "Only light direction, softness, color temperature, highlights and shadows.",
+    "Gesicht": "Apply the facial features and hair to the requested subject without adding another person.",
+    "Pose": "Only body posture, orientation, gesture, gaze and limb positions, independent of appearance.",
+    "Kleidung": "List visible garments, fabrics and colors as short English noun phrases, at most 25 words. "
+                "Exclude the wearer's identity, body, pose and surroundings.",
+    "Kameraperspektive": "Only viewing angle, camera height, shot distance, lens perspective and depth of field.",
+    "Bildaufbau": "Only composition: framing, balance, negative space, spatial layers and visual hierarchy. "
+                  "Describe the layout independently of the depicted objects.",
+}
+ATTRIBUTE_ROLES = {"Farbpalette", "Licht", "Pose", "Kameraperspektive", "Bildaufbau"}
+PORTRAIT_ROLES = {"Person", "Gesicht"}
+PERSON_DETAILS = {"Gesicht": "facial features", "Kleidung": "clothes and accessories", "Pose": "pose and gesture"}
+NOTE_DETAIL = {
+    "Kompakt": "Use brief phrases, retaining the essential facts.",
+    "Ausführlich": "Use concise, specific visual descriptions. Keep each regional note to one short phrase or sentence.",
+    "Sehr ausführlich": "Preserve fine distinctions in appearance, materials, gestures, light and composition.",
+}
 RESPONSE_FIELDS = {
+    "style": {
+        "medium": {"type": "string", "description": "Image medium, for example photography, watercolor or 3D render."},
+        "rendering": {"type": "string", "description": "How the image is made, independently of its subjects."},
+    },
+    "portrait": {
+        "face": {"type": "string", "description": "Visible facial features, face shape, age group and any visible glasses."},
+        "hair": {"type": "string", "description": "Visible hair color, length, cut and texture."},
+    },
     "details": {
         "source_only": {"type": "string", "description": "Incidental lettering and source elements outside the assigned role."},
         "details": {"type": "string", "description": "Transferable visual evidence. Describe markings by appearance. "
@@ -49,6 +95,8 @@ RESPONSE_FIELDS = {
         },
     },
     "prompt": {"prompt": {"type": "string"}},
+    "preprompt": {key: {"type": "string"} for key in REFINER_KEYS},
+    "both": {key: {"type": "string"} for key in OUTPUT_KEYS},
 }
 LIGHT_AND_COLOR_TERMS = frozenset(
     "licht lichtführung lichtrichtung lichtstimmung beleuchtung farbe farben farbpalette farbgebung farbstimmung "
@@ -65,6 +113,12 @@ COLOR_ASSIGNMENT = re.compile(
 LIGHT_TERMS = frozenset("licht lichtführung lichtrichtung lichtstimmung beleuchtung light lighting illumination".split())
 PLACEMENTS = {"links": "left", "rechts": "right", "oben": "top", "unten": "bottom",
               "left": "left", "right": "right", "top": "top", "bottom": "bottom"}
+REGION_HINTS = {
+    "left": r"links\w*|linke[nmrs]?|left(?:most)?",
+    "right": r"rechts\w*|rechte[nmrs]?|right(?:most)?",
+    "top": r"oben\w*|obere[nmrs]?|oberhalb|oberrand|top|upper(?:most)?|above|overhead",
+    "bottom": r"unten\w*|untere[nmrs]?|unterhalb|unterrand|bottom|lower(?:most)?|below|beneath",
+}
 BASIC_COLORS = {name: ImageColor.getrgb(name) for name in
                 "black white gray silver red maroon brown orange yellow olive green lime teal cyan blue navy "
                 "indigo purple magenta pink".split()}
@@ -93,7 +147,7 @@ PROFILE_STYLE = {
     "pony_v7": f"Pony V7: start with score_9 and style_cluster_{DEFAULT_STYLE_CLUSTER}, then use a concrete "
                "foreground and background caption. Include a rating only if requested.",
     "z_image": "Z-Image: write natural visual prose, subject and composition first, then setting, lighting and medium.",
-    "anima": "Anima: open with a short illustration-style tag prefix and continue in clear natural English. "
+    "anima": "Anima: start with two or three comma-separated tags for medium and style, then use natural English. "
              "Move from the main figure's appearance and action to the environment and atmosphere.",
     "wan2_2_video": "Wan 2.2: write one continuous shot. Establish the opening frame, describe the subject's "
                     "motion and camera behavior over time, and end with the resulting composition.",
@@ -125,14 +179,24 @@ DETAIL_GUIDANCE = {
 }
 
 
+def _default_role(number):
+    return "Hintergrund" if number == 2 else "Motiv"
+
+
 def _reference_option(count):
     fields = []
     for number in range(1, count + 1):
+        # A native combo widget over STRING keeps saved role descriptions and existing STRING links valid.
         fields.extend((
-            io.Image.Input(f"image_{number}", optional=True),
-            io.String.Input(f"role_{number}", optional=True, multiline=True, default="",
-                            placeholder="z. B. Motiv links, nur die Farben, Hintergrund …",
-                            tooltip="Eine Rolle für das ganze Bild bzw. den Batch, oder eine Zeile pro Batchbild."),
+            io.Image.Input(f"image_{number}", display_name=f"Bild {number}", optional=True),
+            io.String.Input(f"role_{number}", display_name=f"Rolle für Bild {number}", optional=True,
+                            default=_default_role(number),
+                            extra_dict={"widgetType": "COMBO", "options": list(ROLE_GUIDANCE)},
+                            tooltip=f"Welche Merkmale soll Bild {number} liefern? Die Rolle gilt für den ganzen Batch."),
+            io.Combo.Input(f"position_{number}", display_name=f"Position für Bild {number}", optional=True,
+                           default="Automatisch", options=list(POSITIONS),
+                           tooltip="Feste Position im Zielbild aus Betrachtersicht. Automatisch folgt deinem Text. "
+                                   "Wähle für Person, Pose und Kleidung derselben Figur dieselbe Position."),
         ))
     label = "1 Bild" if count == 1 else f"{count} Bilder"
     return io.DynamicCombo.Option(label, fields)
@@ -147,13 +211,21 @@ def _reference_frames(references):
             images = images[None]
         if images.ndim != 4 or len(images) == 0:
             raise ValueError(f"image_{number} requires a nonempty IMAGE batch.")
-        roles = (references.get(f"role_{number}") or "").splitlines()
+        roles = (references.get(f"role_{number}", _default_role(number)) or "").splitlines()
+        position = references.get(f"position_{number}", "Automatisch")
+        if position not in POSITIONS:
+            raise ValueError(f"Ungültige Position für Bild {number}: {position}")
         if len(roles) > 1 and len(roles) != len(images):
             raise ValueError(f"role_{number}: enter one shared role or one line for each of the {len(images)} images.")
         for index, frame in enumerate(images):
             role = roles[index if len(roles) > 1 else 0].strip() if roles else ""
             label = f"image_{number}" if len(images) == 1 else f"image_{number}[{index + 1}]"
-            yield label, role or "General visual reference", frame
+            # Preserve old API inputs, linked strings and individual roles in a legacy batch.
+            placement = POSITIONS[position]
+            if role in LEGACY_PEOPLE:
+                placement = placement or POSITIONS[LEGACY_PEOPLE[role]]
+                role = "Person"
+            yield label, role or "General visual reference", frame, placement
 
 
 def _post_chat(url, payload):
@@ -207,43 +279,255 @@ def _opening_sentence(prompt):
     return prompt
 
 
-def _chat_text(ollama_url, model, message, field, options, *, system=None, max_chars=None):
+def _observe_reference(label, role, frame, instruction, ollama_url, model, options, placement=None):
+    note = {"image": label, "role": role}
+    focus = ROLE_GUIDANCE.get(role)
+    if focus:
+        note["use_only"] = focus
+    if placement:
+        note["placement"] = placement
+    if role == "Person":
+        note["role"] = "person"
+
+    # Older workflows can still supply a free-form role, including per-frame batch roles.
+    color_or_light = _light_color_only(role)
+    if color_or_light and not LIGHT_TERMS.intersection(re.findall(r"[^\W\d_]+", role.casefold())):
+        swatch = _solid_swatch(frame)
+        if swatch is not None:
+            note["details"] = [swatch]
+            last_word = re.findall(r"[^\W\d_]+", role.casefold())[-1]
+            if not placement and last_word in PLACEMENTS:
+                note["placement"] = PLACEMENTS[last_word]
+            return note
+
+    if role in PORTRAIT_ROLES:
+        # Source outfits easily override an explicitly requested costume in the final prompt.
+        # Limit the model's output fields before the scene is composed.
+        field = "portrait"
+        observation = (
+            "Describe only the principal person's face and hair in short factual English phrases. "
+            "Mention glasses only if clearly visible over the eyes. Exclude attire, hats, uniforms, badges, text, "
+            "names, poses, activity, gaze and setting. Use empty strings for features that are not visible."
+        )
+    elif role == "Style":
+        # A per-object attribute list tends to describe the material of the props.
+        field = "style"
+        observation = (
+            "Describe how the image as a whole was made in two short English phrases. "
+            "In medium name the type of image. In rendering describe the photographic or artistic technique. "
+            "Do not describe the materials of depicted objects. " + focus
+        )
+    elif role in ATTRIBUTE_ROLES or color_or_light:
+        field = "attributes"
+        observation = (
+            "Extract only the assigned visual properties in English. For each property put the source object "
+            "in seen_on and the transferable characteristic alone in attribute. The attribute must stand on its "
+            "own in another scene without naming the source subject, objects or location. "
+        ) + (focus or "For color give color names. For lighting give direction, softness, highlights and shadows.")
+    else:
+        field = "details"
+        observation = (
+            "Inspect this image for the assigned role. In details give the relevant, directly visible features "
+            "in English. Put unrelated subjects, props, incidental lettering and features replaced by the "
+            "written scene in source_only. Transcribe words only if requested and clearly legible. "
+        ) + (focus or "Describe the features the role asks for, including exact shapes and colors where relevant.")
+    image, _, _ = _image_to_base64_jpeg(frame)
+    # Small vision models sometimes describe the requested scene instead of the photograph.
+    # Presets already define the evidence to extract. Keep scene context for custom roles.
+    if instruction and role not in ROLE_GUIDANCE:
+        observation += "\nUse this scene only to select relevant evidence. Never infer unseen details: " + instruction
+    elif role in ("Motiv", "Szene", "Hintergrund") and re.search(
+        r"\b(?:schrift\w*|beschrift\w*|aufschrift\w*|text\w*|lettering|transcrib\w*)\b", instruction, re.IGNORECASE
+    ):
+        observation += "\nInclude only clearly legible text from the reference."
+    # Destination in the new scene must not affect which face is described in the source.
+    assigned = "portrait" if field == "portrait" else role
+    message = {"role": "user", "images": [image], "content": observation + "\nAssigned role: " + assigned}
+    note["details"] = _chat_text(ollama_url, model, message, field, {**options, "num_predict": 1536})
+    return note
+
+
+def _placement_instructions(notes):
+    groups = {}
+    for note in notes:
+        if note.get("placement"):
+            groups.setdefault(note["placement"], []).append(note)
+    if not groups:
+        return ""
+    rules = [
+        "Fixed destination positions override conflicting position words in the scene. "
+        "For unassigned references follow the scene text. Translate descriptions and positions into natural English."
+    ]
+    for position, group in groups.items():
+        sources = ", ".join(f"{n['image']} ({n['role']})" for n in group)
+        rules.append(f"Fixed {position}: {sources}.")
+        if any(n["role"] == "person" for n in group):
+            for n in group:
+                if n["role"] in PERSON_DETAILS and n["details"]:
+                    detail = PERSON_DETAILS[n["role"]]
+                    rules.append(f"Required {position} person's {detail}: "
+                                 f"{json.dumps(n['details'], ensure_ascii=False)}. "
+                                 "Include these in the person's description unless the user replaces them explicitly.")
+    return "\n".join(rules)
+
+
+def _note_requirements(instruction, notes, fill_mode):
+    if fill_mode == "Alle Felder ergänzen":
+        return REFINER_KEYS, ()
+    assigned = {n.get("placement") for n in notes}
+    if any(n["role"] == "Style" and "placement" not in n and n["details"] for n in notes):
+        assigned.add("style_anchor")
+    # A portrait's source layout or a full-frame background is not a request for four regions.
+    # Free-form roles and scene/composition references can specify positions themselves.
+    cues = [instruction]
+    for note in notes:
+        if "placement" not in note:
+            cues.append(note["role"])
+            if note["role"] in ("Szene", "Bildaufbau"):
+                cues.append(json.dumps(note["details"], ensure_ascii=False))
+    text = " ".join(cues)
+    empty = tuple(k for k, hints in REGION_HINTS.items()
+                  if k not in assigned and not re.search(rf"\b(?:{hints})\b", text, re.IGNORECASE))
+    return tuple(key for key in REFINER_KEYS if key in assigned), empty
+
+
+def _scene_message(instruction, notes, target_profile, guidance, output_mode="Prompt", fill_mode="Nur Vorgaben",
+                   detail_level=DEFAULT_DETAIL):
+    parts = []
+    if output_mode != "Präprompt":
+        parts.extend(("For the prompt field only:\nTarget convention: " + PROFILE_STYLE[target_profile],
+                      "Detail guidance: " + guidance))
+    if output_mode != "Prompt":
+        parts.append(
+            "Prepare six complementary English notes for one scene. These are plain text inputs to a second "
+            "writer, without formatting, instructions, model tags or headings.\n"
+            "word_salad: the whole situation, subject count, action, who interacts with whom, setting, "
+            "background and central subjects. A scene description is never an inscription.\n"
+            "style_anchor: short fixed global style, palette, lighting and camera characteristics.\n"
+            "left, right, top, bottom: visual details specific to that area. Keep each person's appearance, "
+            "outfit and action together. Mention assigned clothing in that person's field. Use natural descriptions "
+            "without repeating the field label. Do not repeat the entire scene in each field. " + NOTE_DETAIL[detail_level]
+        )
+        if fill_mode == "Alle Felder ergänzen":
+            parts.append("Write nonempty text in EVERY field. Complete unspecified areas with compatible "
+                         "environment, surfaces, atmosphere or light. For an unspecified top describe only the "
+                         "upper background or overhead light. For an unspecified bottom describe only the lower "
+                         "foreground, surface or shadows. Do not retell the action in unassigned areas. "
+                         "Preserve all exclusions. Never add characters, change the action or repeat a person to fill space.")
+        else:
+            parts.append('Use ONLY supplied details for the six notes. Write an empty string "" for each '
+                         'unspecified area or style. Never invent scenery to fill fields. A general background '
+                         'alone does not imply a top or bottom assignment.')
+        if output_mode == "Beides":
+            parts.append("The finished prompt and the six notes must describe exactly the same composition.")
+    if notes:
+        parts.extend((
+            "Use each reference only for its assigned role. Positions are from the viewer's perspective. "
+            "Keep each person's features with that person. A palette, style or pose adds no new subject. "
+            "A color assigned to a named shape belongs to that shape.",
+            "Ordered reference observations:\n" + json.dumps(notes, ensure_ascii=False),
+        ))
+        if any(n["role"] == "Farbpalette" for n in notes):
+            parts.append("Replace palette references with actual colors. Name each color together with its subject and position.")
+    if instruction:
+        parts.append(
+            "The following scene is authoritative, even if written as fragments. Lead with the requested "
+            "subjects, what each is doing and how they interact. Preserve the count, who does what to whom, "
+            "location, time, colors, exclusions and exact quoted text. If an observation conflicts, use the "
+            "written scene for appearance, clothes and action. Fixed destination positions always take precedence."
+            "\nRequested scene:\n" + instruction
+        )
+    else:
+        parts.append("Compose one coherent scene from the assigned reference features and placements.")
+    placements = _placement_instructions(notes)
+    if placements:
+        parts.append(placements)
+    return {"role": "user", "content": "\n\n".join(parts)}
+
+
+def _read_response(answer, field, nonempty):
+    if answer.get("done_reason") == "length":
+        raise ValueError("Antwort abgeschnitten, Kontextlänge prüfen")
+    result = json.loads(answer["message"]["content"])
+    if not isinstance(result, dict):
+        raise ValueError("JSON-Objekt erwartet")
+    if field in ("prompt", "preprompt", "both"):
+        keys = RESPONSE_FIELDS[field]
+        if result.keys() != keys.keys():
+            raise ValueError("Erwartete Felder: " + ", ".join(keys))
+        for key in keys:
+            if not isinstance(result[key], str):
+                raise ValueError(f"{key} muss Text enthalten")
+            value = result[key].strip()
+            if value.lower() in {"none", "n/a", "null", "(none)", "not specified", "unspecified"}:
+                value = ""
+            if not value and (key in ("prompt", "word_salad") or key in nonempty):
+                raise ValueError(f"{key} darf nicht leer sein")
+            result[key] = value
+        return result["prompt"] if field == "prompt" else result
+    if field in ("portrait", "style"):
+        features = {}
+        for key in RESPONSE_FIELDS[field]:
+            value = result[key]
+            if not isinstance(value, str):
+                raise ValueError(f"invalid {field} field {key}")
+            if value.strip():
+                features[key] = value.strip()
+        if field == "style" and not features:
+            raise ValueError("Keine Stilmerkmale erkannt")
+        return features
+    if field == "attributes":
+        facts = result["details"]
+        if not isinstance(facts, list) or not all(isinstance(f, dict) and isinstance(f.get("attribute"), str)
+                                                   for f in facts):
+            raise ValueError("invalid reference attributes")
+        return [f["attribute"].strip() for f in facts if f["attribute"].strip()]
+    text = result[field]
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError(f"empty or invalid {field}")
+    return UNCERTAIN_READING.sub("", text).strip()
+
+
+def _chat_text(ollama_url, model, message, field, options, *, system=None, max_chars=None, nonempty=(), empty=()):
     schema = {
         "type": "object",
-        "properties": RESPONSE_FIELDS[field],
+        "properties": dict(RESPONSE_FIELDS[field]),
         "required": list(RESPONSE_FIELDS[field]),
         "additionalProperties": False,
     }
     if max_chars is not None:
-        schema["properties"] = {"prompt": {"type": "string", "maxLength": max_chars}}
+        schema["properties"]["prompt"] = {"type": "string", "maxLength": max_chars}
+    for key in nonempty:
+        schema["properties"][key] = {"type": "string", "minLength": 1}
+    for key in empty:
+        schema["properties"][key] = {"type": "string", "enum": [""]}
     messages = [message] if system is None else [{"role": "system", "content": system}, message]
     payload = {"model": model, "messages": messages, "format": schema, "options": options,
                "think": False, "stream": False, "keep_alive": "5m"}
     url = _normalize_generate_url(ollama_url).removesuffix("/generate") + "/chat"
-    answer = _post_chat(url, payload)
-    if answer.get("done_reason") == "length":
-        # Some Gemma GGUFs spend part of the output budget on reasoning even with think=False.
-        available = options["num_ctx"] - (answer.get("prompt_eval_count") or 0)
-        larger_budget = min(available, options["num_predict"] * 2)
-        if larger_budget > options["num_predict"]:
-            payload["options"] = {**options, "num_predict": larger_budget}
-            answer = _post_chat(url, payload)
-        if answer.get("done_reason") == "length":
-            raise RuntimeError(f"Ollama {model} truncated the {field} response. Try a larger context or a shorter instruction.")
-    try:
-        result = json.loads(answer["message"]["content"])
-        if field == "attributes":
-            facts = result["details"]
-            if not isinstance(facts, list) or not all(isinstance(f, dict) and isinstance(f.get("attribute"), str)
-                                                       for f in facts):
-                raise ValueError("invalid reference attributes")
-            return [f["attribute"].strip() for f in facts if f["attribute"].strip()]
-        text = result[field]
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError(f"empty or invalid {field}")
-    except (KeyError, TypeError, ValueError) as error:
-        raise RuntimeError(f"Ollama {model} returned no usable structured answer: {error}") from error
-    return (UNCERTAIN_READING.sub("", text) if field == "details" else text).strip()
+    for attempt in range(2):
+        answer = _post_chat(url, payload)
+        try:
+            result = _read_response(answer, field, nonempty)
+            # Some compatible servers ignore JSON schema constraints.
+            for key in empty:
+                result[key] = ""
+            return result
+        except (KeyError, TypeError, ValueError) as error:
+            if attempt:
+                raise RuntimeError(f"Ollama {model} – ungültige Antwort für {field} auch nach Korrektur: {error}") from error
+            if answer.get("done_reason") == "length":
+                available = options["num_ctx"] - (answer.get("prompt_eval_count") or 0)
+                budget = min(available, options["num_predict"] * 2)
+                if budget > options["num_predict"]:
+                    payload = {**payload, "options": {**options, "num_predict": budget}}
+                    continue
+            correction = (f"\nCorrect the previous error ({error}). Return a complete concise JSON object "
+                          "with exactly these fields: " + ", ".join(schema["required"]) + ".")
+            if nonempty:
+                correction += " Give real details in: " + ", ".join(nonempty) + "."
+            retry = {**message, "content": message["content"] + correction}
+            payload = {**payload, "messages": [*messages[:-1], retry]}
 
 
 class OnekoOllamaReferencePrompt(io.ComfyNode):
@@ -255,10 +539,14 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
             node_id="OnekoOllamaReferencePrompt",
             display_name="Ollama Reference Prompt (Oneko)",
             category="Oneko/02 Text/Ollama",
-            description="Erstellt einen englischen Bild- oder Videoprompt aus Text und Bildreferenzen mit eigenen Rollen.",
+            description="Erstellt einen fertigen Prompt, sechs Texte für den Ollama Prompt Refiner oder beides. "
+                        "Deine Szene bestimmt den Inhalt, feste Bildpositionen bestimmen die Platzierung.",
             inputs=[
-                io.String.Input("instruction", display_name="Anweisung", multiline=True, default="",
-                                placeholder="Was soll entstehen? Welche Details oder Bewegungen sind wichtig?"),
+                io.String.Input("instruction", display_name="Gewünschte Szene", multiline=True, default="",
+                                placeholder="Auf einem Bahnsteig im Regen reicht die Person links der Person rechts "
+                                            "einen roten Schirm. Beide lächeln.",
+                                tooltip="Beschreibe direkt, wer was tut, wo die Szene spielt und was unbedingt zu "
+                                        "sehen sein soll. Nur fest gewählte Positionen haben Vorrang vor dem Text."),
                 io.Combo.Input("ollama_model", display_name="Ollama-Modell", options=models, default=DEFAULT_MODEL,
                                tooltip=f"Für Bildanalyse und Prompt-Erstellung empfehlen wir {DEFAULT_MODEL} (6 Bit)."),
                 io.Combo.Input("target_profile", display_name="Zielmodell", options=list(TARGET_PROFILES),
@@ -281,8 +569,16 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                                default=DEFAULT_DETAIL, optional=True,
                                tooltip="Steuert die Ausführlichkeit der Beschreibung oder Tagliste. "
                                        "Eine Längenangabe in deiner Anweisung hat Vorrang."),
+                io.Combo.Input("output_mode", display_name="Ausgabe", options=list(OUTPUT_MODES),
+                               default=OUTPUT_MODES[0], optional=True,
+                               tooltip="Prompt liefert fertigen Text, Präprompt die sechs Refiner-Eingaben. "
+                                       "Beides aktiviert alle sieben Ausgänge. Inaktive Zweige werden übersprungen."),
+                io.Combo.Input("fill_mode", display_name="Präprompt-Füllung", options=list(FILL_MODES),
+                               default=FILL_MODES[0], optional=True,
+                               tooltip="Nur Vorgaben lässt unbelegte Bereiche leer. Alle Felder ergänzen fügt "
+                                       "passende Umgebung und Gestaltung hinzu. Gilt für Präprompt und Beides."),
             ],
-            outputs=[io.String.Output("prompt", display_name="prompt")],
+            outputs=[io.String.Output(key, display_name=key) for key in OUTPUT_KEYS],
         )
 
     @classmethod
@@ -293,7 +589,8 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
     @classmethod
     def execute(cls, instruction, ollama_model, target_profile, references, seed=0,
                 ollama_url=DEFAULT_OLLAMA_URL, context_length="8192", temperature=DEFAULT_TEMPERATURE,
-                top_p=DEFAULT_TOP_P, top_k=DEFAULT_TOP_K, detail_level=DEFAULT_DETAIL):
+                top_p=DEFAULT_TOP_P, top_k=DEFAULT_TOP_K, detail_level=DEFAULT_DETAIL,
+                output_mode=OUTPUT_MODES[0], fill_mode=FILL_MODES[0]):
         frames = list(_reference_frames(references))
         instruction = instruction.strip()
         if not instruction and not frames:
@@ -302,6 +599,8 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
             raise ValueError(f"Unknown target profile: {target_profile}")
         if detail_level not in DETAIL_GUIDANCE:
             raise ValueError(f"Unknown detail level: {detail_level}")
+        if output_mode not in OUTPUT_MODES or fill_mode not in FILL_MODES:
+            raise ValueError(f"Ungültige Ausgabe oder Präprompt-Füllung: {output_mode}, {fill_mode}")
         if frames:
             capabilities = _ollama_model_capabilities(ollama_url, ollama_model)
             if capabilities and "vision" not in capabilities:
@@ -315,96 +614,50 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
             r"(?:mehr als|mindestens|nicht nur|more than|at least|not just)\s*$",
             instruction[:sentence_request.start()], re.IGNORECASE))
         guidance = DETAIL_GUIDANCE[detail_level][prompt_format]
-        system = None
+        field = {"Prompt": "prompt", "Präprompt": "preprompt", "Beides": "both"}[output_mode]
+        system = (
+            "Return a single JSON object in English with these string fields: " + ", ".join(RESPONSE_FIELDS[field]) + ". "
+            "The user's scene defines the content. Reference observations are supporting visual evidence. "
+            "Describe the resulting scene directly, with concrete visual details and no instructions, "
+            "headings, model names, image numbers or commentary. Only include lettering and dialogue when "
+            "explicitly requested, verbatim. Never quote scene instructions as visible text. "
+            "Honor explicit length and format requests."
+        )
+        if output_mode != "Präprompt":
+            system += " Write one finished positive generation prompt in the prompt field."
+        if output_mode != "Prompt":
+            system += " Write the other fields as inputs to a prompt refiner, all describing one continuous scene."
         max_chars = None
         if requested_length:
-            guidance = "Follow the explicit length or format in this creative brief exactly: " + instruction
-            system = "Edit the generation prompt to fit the user's stated length. Write only the finished prompt."
+            guidance = "Follow the length and format specified in the requested scene exactly."
             if one_sentence:
                 guidance += " Put all required subjects, positions and visual facts in the opening sentence."
-        elif detail_level == "Kompakt":
-            system = ("You are editing a small prompt field. Follow the compact format exactly. Keep the assigned "
-                      "shapes and positions, and omit headings and model names. " + guidance)
+        elif detail_level == "Kompakt" and output_mode != "Präprompt":
+            system += " Keep the action, subjects and positions in the compact output."
             max_chars = 360 if prompt_format == "prose" else 280
-        notes = []
         try:
-            for label, role, frame in frames:
-                field = "attributes" if _light_color_only(role) else "details"
-                if field == "attributes" and not LIGHT_TERMS.intersection(re.findall(r"[^\W\d_]+", role.casefold())):
-                    swatch = _solid_swatch(frame)
-                    if swatch is not None:
-                        note = {"image": label, "role": role, "details": [swatch]}
-                        last_word = re.findall(r"[^\W\d_]+", role.casefold())[-1]
-                        if last_word in PLACEMENTS:
-                            note["placement"] = PLACEMENTS[last_word]
-                        notes.append(note)
-                        continue
-                image, _, _ = _image_to_base64_jpeg(frame)
-                if field == "attributes":
-                    observation = (
-                        "Read only the assigned light and color properties. In details give one record per "
-                        "transferable property. For color, attribute is a standalone color name. For lighting, "
-                        "attribute is its observed direction, quality of highlights or fall of shadows. Put the "
-                        "source object in seen_on. Keep object and material names out of attribute."
-                    )
-                else:
-                    observation = (
-                        "Inspect the image and record concrete evidence for its assigned role in English.\n"
-                        "details: identify the specific subject or basic geometric shape when requested. For a "
-                        "subject reference capture the visible identifying features, pose, expression, clothing, "
-                        "colors, material and construction details that apply. For a role limited to light, color, "
-                        "texture or style, describe just those attributes independently of the source objects. "
-                        "For light, trace its direction, softness, highlights and shadows when visible. "
-                        "For a single color assignment the observed basic color is sufficient. Placement given "
-                        "by the role is the intended destination. Describe markings by shape, color and placement. "
-                        "Transcribe a marking only if its wording is explicitly requested and clearly readable. "
-                        "Leave uncertain names or characters out of your notes.\n"
-                        "source_only: incidental lettering and source elements excluded by the role, if any."
-                    )
-                message = {
-                    "role": "user", "images": [image],
-                    "content": observation + "\nIntended scene (context for selecting details): " + instruction
-                               + "\nAssigned role: " + role,
-                }
-                # Attribute records take more tokens than a paragraph, especially with thinking GGUFs.
-                budget = 1536 if field == "attributes" else 1024
-                details = _chat_text(ollama_url, ollama_model, message, field, {**options, "num_predict": budget})
-                notes.append({"image": label, "role": role, "details": details})
-            placements = [f"{n['role']} → {n['placement']}" for n in notes if "placement" in n]
-            if placements:
-                guidance += (" In your opening sentence explicitly give each named target its color and English "
-                             "position (left, right, top or bottom as assigned): " + ", ".join(placements) + ".")
-            request = {
-                "role": "user",
-                "content": (
-                    "Write the finished positive image or video generation prompt in the JSON string field prompt. "
-                    "Write in English, preserving literal lettering or dialogue supplied by the user exactly. Describe the "
-                    "final scene directly. Follow each reference's assigned role. Carry its concrete observations "
-                    "into the scene, keeping features, color and placement attached to the correct subject. "
-                    "When a role assigns a color to a named shape, specify the shape with that color and placement. "
-                    "Keep established subject colors unless recoloring is requested. Apply other palette notes "
-                    "to the illumination, shadows and setting. Describe incidental badges or lettering by their "
-                    "visual appearance. Reproduce words from an image only if the user or role explicitly asks "
-                    "for its text and the observation identifies it with certainty. "
-                    "Where the instruction leaves artistic decisions open, develop compatible framing, lighting "
-                    "and rendering choices. Preserve the subject count, requested setting and medium. Omit "
-                    "irrelevant source props, invented lettering, generic quality claims and commentary.\nTarget convention: "
-                    + PROFILE_STYLE[target_profile]
-                    + "\nUser instruction and ordered reference observations:\n"
-                    + json.dumps({"instruction": instruction, "references": notes}, ensure_ascii=False)
-                    + "\nDetail guidance (an explicit length or format in the user's instruction takes priority): "
-                    + guidance
-                ),
-            }
-            prompt = _chat_text(ollama_url, ollama_model, request, "prompt", {**options, "num_predict": 1400},
-                                system=system, max_chars=max_chars)
-            heading = PROFILE_STYLE[target_profile].partition(":")[0] + ":"
-            if prompt.casefold().startswith(heading.casefold()):
-                prompt = prompt[len(heading):].lstrip()
-            if one_sentence:
-                # The model can append an explanation even when its opening sentence answers the brief.
-                # Keep quoted lettering, decimal points and common abbreviations within the sentence.
-                prompt = _opening_sentence(prompt)
+            notes = [_observe_reference(label, role, frame, instruction, ollama_url, ollama_model, options, placement)
+                     for label, role, frame, placement in frames]
+            request = _scene_message(instruction, notes, target_profile, guidance, output_mode, fill_mode, detail_level)
+            nonempty = empty = ()
+            if output_mode != "Prompt":
+                nonempty, empty = _note_requirements(instruction, notes, fill_mode)
+            result = _chat_text(ollama_url, ollama_model, request, field,
+                                {**options, "num_predict": 1400 if field == "prompt" else 2600},
+                                system=system, max_chars=max_chars, nonempty=nonempty, empty=empty)
+            values = {"prompt": result} if field == "prompt" else result
+            if "prompt" in values:
+                prompt = values["prompt"]
+                heading = PROFILE_STYLE[target_profile].partition(":")[0] + ":"
+                if prompt.casefold().startswith(heading.casefold()):
+                    prompt = prompt[len(heading):].lstrip()
+                values["prompt"] = _opening_sentence(prompt) if one_sentence else prompt
+            if target_profile in TAG_PROFILES and "word_salad" in values:
+                # The tag profiles ignore spatial sockets. Preserve their contents in the global text too.
+                spatial = _spatial_fallback_text("z_image", existing_text=values["word_salad"],
+                                                  **{key: values[key] for key in SPATIAL_INPUT_KEYS})
+                if spatial:
+                    values["word_salad"] = values["word_salad"].rstrip(". ") + ". " + spatial
         except Exception:
             try:
                 _unload_ollama_model(ollama_url, ollama_model)
@@ -412,7 +665,7 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                 logging.warning("Ollama Reference Prompt: %s", unload_error)
             raise
         _unload_ollama_model(ollama_url, ollama_model)
-        return io.NodeOutput(prompt)
+        return io.NodeOutput(*(values[key] if key in values else ExecutionBlocker(None) for key in OUTPUT_KEYS))
 
 
 NODE_CLASS_MAPPINGS = {"OnekoOllamaReferencePrompt": OnekoOllamaReferencePrompt}

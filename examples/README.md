@@ -2,9 +2,48 @@
 
 ## Ollama Reference Prompt
 
-[Beispiel mit zwei Bildrollen öffnen](oneko_ollama_reference_prompt.json). Die Vorlage verbindet zwei einfarbige Bilder mit der Node. Die erste Referenz liefert die Farbe für einen Kreis links, die zweite die Farbe für ein Dreieck rechts. Die deutsche Anweisung legt Siebdruck und Kraftpapier fest. **Fertiger Prompt** zeigt den englischen Text an. Für eigene Fotos die Farbreferenzen durch **Load Image** ersetzen.
+[Direkt zum fertigen Prompt](oneko_ollama_reference_prompt.json) · [Mit allen sechs Eingängen des MOSS-Refiners](oneko_ollama_reference_refiner.json)
 
-Unter **Bildeingänge** lassen sich 0 bis 16 Anschlüsse auswählen. Zu jedem `image_N` gehört das Textfeld `role_N`, etwa für Motiv, Hintergrund, Kameraperspektive oder ausschließlich die Lichtstimmung. Eine Zeile gilt für den gesamten Bildbatch. Für verschiedene Rollen innerhalb eines Batches eine Zeile pro Bild eingeben. Ein leeres Rollenfeld verwendet das Bild als allgemeine Referenz.
+Beide Vorlagen erzeugen die Farbreferenzen im Workflow. Der Kreis links erhält die Farbe von Bild 1, das Dreieck rechts die Farbe von Bild 2. Zum Ausprobieren genügt ein lokal installiertes Ollama-Modell. Die zweite Vorlage zeigt den direkten Prompt, die Gesamtszene sowie Positivprompt, Negativprompt und Bericht des Refiners. Bei MOSS darf der Negativprompt leer bleiben.
+
+| Ausgabe | Aktive Ausgänge |
+|---|---|
+| Prompt | `prompt` liefert den fertigen englischen Bild- oder Videoprompt. |
+| Präprompt | Sechs einzelne englische Texte liefern die Vorgaben für die gleichnamigen Eingänge des Refiners. |
+| Beides | Alle sieben Texte entstehen aus derselben Bildanalyse in einer gemeinsamen Antwort. |
+
+Die Kabel bleiben beim Umschalten erhalten. ComfyUI überspringt Zweige, die einen inaktiven Ausgang benötigen. Bei einem aktiven Präprompt bleiben unbelegte Felder als leere Texte nutzbar.
+
+**Präprompt-Füllung** wirkt in **Präprompt** und **Beides**. **Nur Vorgaben** lässt Bereiche ohne Angaben leer. **Alle Felder ergänzen** ergänzt fehlende Gestaltung und Umgebung zur vorhandenen Handlung. Für eine möglichst enge Bindung an die Szene wählst du im Refiner zusätzlich `prompt_mode=strict`.
+
+Bei **Nur Vorgaben** prüft die Node feste Positionen und deutsche oder englische Ortsangaben im Szenentext, in freien Rollen und im erkannten Bildaufbau der Rollen **Szene** und **Bildaufbau**. Für ein bestimmtes Detail oben im Bild gib zum Beispiel „oben ziehen Wolken vorbei“ ein oder wähle für eine Wolkenreferenz **Position → Oben**. Eine allgemeine Hintergrundvorlage allein belegt die vier Bildbereiche nicht.
+
+| Verbindung zum Refiner | Inhalt |
+|---|---|
+| `word_salad` | Gesamtszene, Anzahl und Interaktion der Figuren, Hintergrund, Mitte und gewünschte Schrift |
+| `style_anchor` | Übergreifende Gestaltung, Farben, Licht und Kamera. Du kannst einen eigenen Stil direkt am Refiner angeschlossen lassen. |
+| `left`, `right`, `top`, `bottom` | Details für den jeweiligen Bildbereich aus Betrachtersicht |
+
+Der Anschluss für `word_salad` sitzt am großen Textfeld des Refiners. Bei einem eigenen `style_anchor` verbindest du nur die anderen fünf Texte. Zum Prüfen einzelner Zuordnungen kannst du an jeden Ausgang zusätzlich eine **Preview Any**-Node anschließen.
+
+Wähle für beide Nodes dasselbe **Zielmodell**. Pony V6 und Illustrious werten die vier separaten Positionsfelder bei der normalen Prompt-Erstellung nicht aus. Die Node übernimmt deshalb für diese Profile räumliche Angaben zusätzlich in `word_salad`.
+
+Unter **Bildeingänge** wählst du 0 bis 16 Anschlüsse. **Rolle** und **Position** gelten jeweils für den ganzen Batch am Anschluss. Für unterschiedliche Einstellungen verbindest du Bilder einzeln. **Automatisch** folgt der gewünschten Szene. **Links**, **Rechts**, **Oben**, **Unten** und **Mitte** legen die Platzierung auch bei abweichenden Ortsangaben im Text fest.
+
+| Rolle | Was das Bild liefert |
+|---|---|
+| Motiv | Hauptmotiv, Form und charakteristische Merkmale |
+| Hintergrund | Umgebung und räumliche Tiefe hinter dem Motiv |
+| Style | Technik, Linienführung, Pinselstrich oder fotografische Anmutung |
+| Szene | Situation, Umgebung und räumliche Beziehungen |
+| Person | Gesicht und Haare einer Person. Das Outfit legst du im Text oder über **Kleidung** fest. |
+| Farbpalette, Licht | Farbtöne oder Beleuchtung mit Lichtrichtung und Schatten |
+| Gesicht, Pose, Kleidung | Gesichtszüge, Körperhaltung oder Outfit |
+| Kameraperspektive, Bildaufbau | Blickwinkel und Aufnahmeabstand oder Verteilung der Elemente im Bild |
+
+Für zwei Porträts ersetzt du die Farbreferenzen durch **Load Image** und wählst zweimal **Person**, einmal mit **Links** und einmal mit **Rechts**. Eine weitere Referenz mit **Kleidung** und **Rechts** liefert das Outfit für die rechte Figur. In **Gewünschte Szene** genügt „Auf einer Brücke im Regen reicht die Person links der Person rechts einen gelben Papierkranich. Links ein grüner Mantel.“ Bei Handlung, Aussehen und Kleidung hat der Text Vorrang vor den Vorlagen.
+
+Für solche Szenen empfehlen wir das voreingestellte **HauhauCS Q6**. Prüfe in `word_salad`, wer wem etwas übergibt, und in `left` und `right`, ob die Kleidung zur richtigen Person gehört. Gemma4 Creative E2B hat im Test die Richtung einer Übergabe trotz richtiger Positionen vertauscht.
 
 Bei einer durchgehend einfarbigen Vorlage mit einer reinen Farbrolle liest die Node den sRGB-Wert direkt aus den Pixeln. Bei Fotos entnimmt das ausgewählte Ollama-Modell die angeforderten Merkmale.
 
