@@ -27,6 +27,29 @@ class FakeResponse:
 
 
 class ReasoningModelRequestTests(unittest.TestCase):
+    def test_moss_and_anima_use_json_schema_on_native_thinking_models(self):
+        for profile in ("moss_image", "anima"):
+            self.assertFalse(refiner._generation_request_settings("gemma4:e2b", profile)["reasoning"])
+
+    def test_qwen_vl_4b_text_only_json_request_uses_one_explicit_chat_template(self):
+        responses = (
+            FakeResponse(capabilities=["completion", "vision", "thinking"]),
+            FakeResponse('{"answer":"ok"}'),
+        )
+        with mock.patch.object(refiner.urllib.request, "urlopen", side_effect=responses) as urlopen:
+            refiner._request_ollama(
+                "http://127.0.0.1:11434", "qwen3-vl:4b", "Keep the count.", 7, 0.6, 0.95, 30,
+                system_instructions="Return JSON.", output_schema=refiner.LANGUAGE_SCHEMA, reasoning=False,
+            )
+        payload = json.loads(urlopen.call_args.args[0].data)
+        self.assertTrue(payload["raw"])
+        self.assertNotIn("system", payload)
+        self.assertNotIn("think", payload)
+        self.assertEqual(payload["format"], refiner.LANGUAGE_SCHEMA)
+        self.assertIn("<|im_start|>system\nReturn JSON.", payload["prompt"])
+        self.assertIn("<|im_start|>user\nKeep the count.", payload["prompt"])
+        self.assertTrue(payload["prompt"].endswith("</think>\n\n"))
+
     def test_discovery_accepts_the_same_generate_url_as_generation(self):
         for url in ("localhost:11434", "http://localhost:11434/api/generate/"):
             with self.subTest(url=url):

@@ -213,9 +213,8 @@ def test_single_sentence_preserves_abbreviations_numbers_and_quoted_text():
     ("Genau einen kurzen englischen Satz bitte.", "A red lantern."),
     ("Schreibe mehr als einen Satz.", "A red lantern. Rain falls."),
 ])
-def test_target_heading_and_single_sentence_output(monkeypatch, brief, expected):
-    monkeypatch.setattr(ref, "_chat_text", Mock(return_value="Anima: A red lantern. Rain falls."))
-    monkeypatch.setattr(ref, "_unload_ollama_model", Mock())
+def test_target_heading_and_single_sentence_output(offline, brief, expected):
+    offline.return_value = _response({"prompt": "Anima: A red lantern. Rain falls."})
     out = ref.OnekoOllamaReferencePrompt.execute(brief, "model", "anima", {})
     assert out.result[0] == expected
 
@@ -339,6 +338,123 @@ def _notes(**changes):
     return {**values, **changes}
 
 
+def test_moss_checks_the_finished_sentence_without_repeating_image_analysis(offline):
+    caption = 'A close-up shows one sign reading „Los!  Los!\nCafé_7“ in the snow.'
+    offline.side_effect = [
+        _response({"details": "pink snow", "source_only": ""}),
+        _response({"prompt": "Pink snow lies on the ground. " + caption}),
+        _response({"prompt": "MOSS-Image: " + caption + " Another sign stands nearby."}),
+    ]
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        'In einem Satz. Ein Schild mit der Aufschrift „Los!  Los!\nCafé_7“.',
+        "vision", "moss_image", {"image_1": image(1)}).result
+    assert result[0] == caption
+    assert offline.call_count == 3
+    retry = offline.call_args.args[1]["messages"][-1]
+    assert "images" not in retry and "visible text" in retry["content"]
+    ref._unload_ollama_model.assert_called_once()
+
+
+@pytest.mark.parametrize("profile", ["moss_image", "anima"])
+def test_clear_subject_count_change_triggers_correction(offline, profile):
+    correct = "One woman stands on the left in a snowy forest."
+    offline.side_effect = [_response({"prompt": "Two women stand in a snowy forest."}),
+                           _response({"prompt": correct})]
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        "Eine einzige Frau links im verschneiten Wald.", "text", profile, {}, seed=43).result
+    assert result[0] == correct
+    assert offline.call_count == 2
+    assert all(call.args[1]["options"]["seed"] == 43 for call in offline.call_args_list)
+
+
+def test_moss_reference_removes_redundant_introduction_from_both_outputs(offline):
+    repeated = "A portrait of one woman. One woman wears a pink coat."
+    expected = "A portrait. One woman wears a pink coat."
+    offline.side_effect = [_response({**_notes(word_salad=repeated), "prompt": repeated})]
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        "Eine Frau im rosa Mantel.", "text", "moss_image", {}, output_mode="Beides").result
+    assert result[:2] == (expected, expected)
+
+
+@pytest.mark.parametrize("profile", ["moss_image", "anima"])
+def test_preprompt_checks_global_count_independently_of_position_details(offline, profile):
+    correct = "Two people wait at the station."
+    offline.side_effect = [_response(_notes(word_salad="Three people wait at the station.")),
+                           _response(_notes(word_salad=correct))]
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        "Zwei Personen am Bahnhof", "text", profile, {}, output_mode="Präprompt").result
+    assert result[1] == correct
+    assert offline.call_count == 2
+
+
+@pytest.mark.parametrize("bad_branch", ["prompt", "notes"])
+def test_moss_both_outputs_must_retain_lettering_independently(offline, bad_branch):
+    scene = 'Two people wait beside a sign reading "Gleis 7".'
+    good = _notes(prompt=scene, word_salad=scene, left="", right="")
+    bad = dict(good)
+    if bad_branch == "prompt":
+        bad["prompt"] = scene.replace("Gleis", "Platform")
+    else:
+        bad["word_salad"] = "Two people wait."
+        bad["top"] = scene  # Removed by the empty-region policy before validation.
+    offline.side_effect = [_response(bad), _response(good)]
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        'Zwei Personen am Schild "Gleis 7".', "text", "moss_image", {}, output_mode="Beides").result
+    assert result[:2] == (scene, scene)
+    assert offline.call_count == 2
+
+
+def test_moss_regional_lettering_stays_in_its_assigned_note(offline):
+    offline.return_value = _response(_notes(left='A sign reads "A_B".', right=""))
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        'Two people at a station. A sign on the left reads "A_B".', "text", "moss_image", {},
+        output_mode="Präprompt").result
+    assert result[3] == 'A sign reads "A_B".'
+    assert "A_B" not in result[1]
+    assert offline.call_count == 1
+
+
+def test_moss_wrong_lettering_stops_after_one_correction(offline):
+    offline.return_value = _response({"prompt": 'A sign reads "GO".'})
+    with pytest.raises(RuntimeError, match="Korrektur.*STOP"):
+        ref.OnekoOllamaReferencePrompt.execute('A sign reads "STOP".', "text", "moss_image", {})
+    assert offline.call_count == 2
+    ref._unload_ollama_model.assert_called_once()
+
+
+def test_moss_literal_is_not_a_length_instruction(offline):
+    prompt = 'A brass sign hangs on the wall. It reads "One sentence".'
+    offline.return_value = _response({"prompt": prompt})
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        'A sign reads "One sentence".', "text", "moss_image", {}, detail_level="Kompakt").result
+    assert result[0] == prompt
+    schema = offline.call_args.args[1]["format"]["properties"]["prompt"]
+    assert schema["maxLength"] == 360 + len('"One sentence"')
+
+
+def test_anima_hybrid_preserves_requested_controls_and_leaves_prose_intact(offline):
+    caption = 'An empty platform lies in the snow. The sign reads "Café_7".'
+    notes = _notes(prompt="Anima: score_8_up, score_9, @invented, ink_wash\n" + caption,
+                   word_salad=caption, style_anchor="@night owl, ink wash", left="", right="")
+    offline.return_value = _response(notes)
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        '@night_owl, score_7, empty platform with a sign reading "Café_7".',
+        "text", "anima", {}, output_mode="Beides").result
+    assert result[0] == "score_7, @night owl, ink wash\n" + caption
+    assert result[1:] == tuple(notes[key] for key in ref.REFINER_KEYS)
+    assert offline.call_count == 1
+
+
+@pytest.mark.parametrize("caption", [
+    "Above the river, rain falls.\nThe sky is dark.",
+    "Two lights glow under the bridge.",
+])
+def test_anima_plain_caption_is_not_rewritten_as_tags(offline, caption):
+    offline.return_value = _response({"prompt": caption})
+    result = ref.OnekoOllamaReferencePrompt.execute("A river in the rain.", "text", "anima", {}).result
+    assert result[0] == caption
+
+
 @pytest.mark.parametrize("mode", ["Präprompt", "Beides"])
 def test_one_synthesis_for_all_active_fields_and_combined_references(offline, mode):
     inputs = {}
@@ -385,6 +501,51 @@ def test_one_synthesis_for_all_active_fields_and_combined_references(offline, mo
     assert msg["content"].index(text) < msg["content"].index("Fixed right:")
     assert all(text not in call.args[1]["messages"][0]["content"] for call in offline.call_args_list[:-1])
     assert ref.NOTE_DETAIL["Kompakt"] in msg["content"]
+
+
+@pytest.mark.parametrize("detail", ["Ausführlich", "Kompakt"])
+def test_truncated_combined_output_reuses_observations_and_matches_notes(offline, detail):
+    notes = _notes(top="clouds", bottom="platform")
+    offline.side_effect = [
+        _response({"source_only": "", "details": [{"seen_on": "tracks", "attribute": "low horizon"}]}),
+        _response({"face": "oval", "hair": "red"}),
+        {"done": True, "done_reason": "length", "prompt_eval_count": 856,
+         "eval_count": 2600, "message": {"content": '{"prompt":"unfinished'}},
+        _response(notes),
+        _response({"prompt": "MOSS-Image: Two people exchange a letter."}),
+    ]
+    refs = {"image_1": image(1), "role_1": "Bildaufbau", "image_2": image(2), "role_2": "Person"}
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        "Zwei Personen am Bahnhof", "vision", "moss_image", refs, seed=907, context_length="32768",
+        detail_level=detail, output_mode="Beides", fill_mode="Alle Felder ergänzen").result
+    assert out == ("Two people exchange a letter.", *(notes[key] for key in ref.REFINER_KEYS))
+    assert offline.call_count == 5
+    combined, preprompt, prompt = [call.args[1] for call in offline.call_args_list[2:]]
+    assert combined["format"]["required"] == list(ref.OUTPUT_KEYS)
+    assert preprompt["format"]["required"] == list(ref.REFINER_KEYS)
+    assert set(preprompt["format"]["properties"]) == set(ref.REFINER_KEYS)
+    assert all(prop["minLength"] == 1 for prop in preprompt["format"]["properties"].values())
+    assert prompt["format"]["required"] == ["prompt"]
+    assert prompt["format"]["properties"]["prompt"] == combined["format"]["properties"]["prompt"]
+    for payload in (preprompt, prompt):
+        assert payload["options"]["seed"] == 907
+        message = payload["messages"][-1]
+        assert "images" not in message and "unfinished" not in message["content"]
+        assert "low horizon" in message["content"] and "oval" in message["content"]
+    assert all(value in prompt["messages"][-1]["content"] for value in notes.values())
+    ref._unload_ollama_model.assert_called_once()
+
+
+def test_truncated_combined_output_never_returns_incomplete_notes(offline):
+    offline.side_effect = [
+        {"done": True, "done_reason": "length"},
+        _response(_notes()), _response(_notes()),
+    ]
+    with pytest.raises(RuntimeError, match="preprompt.*top"):
+        ref.OnekoOllamaReferencePrompt.execute(
+            "Bahnhof", "model", "anima", {}, output_mode="Beides", fill_mode="Alle Felder ergänzen")
+    assert offline.call_count == 3
+    ref._unload_ollama_model.assert_called_once()
 
 
 def test_center_pose_and_clothes_share_their_subject_without_moving_other_figures():

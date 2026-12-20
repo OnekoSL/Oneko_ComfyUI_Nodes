@@ -14,7 +14,7 @@
       ],
       "size": [
         660,
-        1190
+        1310
       ],
       "flags": {},
       "order": 0,
@@ -171,6 +171,30 @@
             "name": "prompt_mode"
           },
           "link": null
+        },
+        {
+          "name": "moss_format",
+          "type": "COMBO",
+          "widget": {"name": "moss_format"},
+          "link": null
+        },
+        {
+          "name": "moss_negative",
+          "type": "COMBO",
+          "widget": {"name": "moss_negative"},
+          "link": null
+        },
+        {
+          "name": "moss_width",
+          "type": "INT",
+          "widget": {"name": "moss_width"},
+          "link": null
+        },
+        {
+          "name": "moss_height",
+          "type": "INT",
+          "widget": {"name": "moss_height"},
+          "link": null
         }
       ],
       "outputs": [
@@ -235,7 +259,7 @@
       "widgets_values": [
         "Zwei rote Füchse sitzen nebeneinander auf einer niedrigen Steinmauer. Hinter ihnen hängt ein kleines Holzschild mit der Aufschrift \"Grüße, Welt!\".",
         "http://127.0.0.1:11434",
-        "autoren-darkidol-llama-3-1-8b:latest",
+        "gringo1980/gemma4-creative:e2b",
         "moss_image",
         42,
         "fixed",
@@ -252,12 +276,16 @@
         "adaptive",
         "single",
         true,
-        "strict"
+        "strict",
+        "caption",
+        "guide",
+        1536,
+        1024
       ],
       "widgets_values_named": {
         "word_salad": "Zwei rote Füchse sitzen nebeneinander auf einer niedrigen Steinmauer. Hinter ihnen hängt ein kleines Holzschild mit der Aufschrift \"Grüße, Welt!\".",
         "ollama_url": "http://127.0.0.1:11434",
-        "ollama_model": "autoren-darkidol-llama-3-1-8b:latest",
+        "ollama_model": "gringo1980/gemma4-creative:e2b",
         "target_profile": "moss_image",
         "seed": 42,
         "control_after_generate": "fixed",
@@ -274,13 +302,17 @@
         "fallback_mode": "adaptive",
         "pipeline_mode": "single",
         "unload_after_run": true,
-        "prompt_mode": "strict"
+        "prompt_mode": "strict",
+        "moss_format": "caption",
+        "moss_negative": "guide",
+        "moss_width": 1536,
+        "moss_height": 1024
       }
     },
     {
       "id": 2,
       "type": "PreviewAny",
-      "title": "MOSS: positive Szenenbeschreibung",
+      "title": "MOSS · Beschreibung, Tags oder Layout",
       "pos": [
         800,
         80
@@ -314,7 +346,7 @@
     {
       "id": 3,
       "type": "PreviewAny",
-      "title": "MOSS: negative (darf leer bleiben)",
+      "title": "MOSS · Negativprompt",
       "pos": [
         800,
         500

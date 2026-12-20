@@ -140,11 +140,33 @@ Universal KSampler verwendet für die Sigmaplanung jetzt den nativen Core-KSampl
 
 [`oneko_moss_prompt_refiner.json`](oneko_moss_prompt_refiner.json) enthält den bestehenden **Ollama Prompt Refiner (Oneko)** mit `target_profile=moss_image` und drei Core-`PreviewAny`-Nodes für positiven Text, negativen Text und Report. Die Vorlage erzeugt nur Texte. Ollama muss erreichbar und ein lokales Textmodell bereits installiert sein; vor dem Start das passende `ollama_model` auswählen. Nach der Codeaktualisierung ComfyUI neu starten und die Browserseite neu laden.
 
-Das Beispiel beschreibt zwei rote Füchse auf einer Mauer, einen Baum links, eine Laterne rechts und ein Schild mit der Aufschrift **"Grüße, Welt!"**. Die Sprachvorstufe versucht wie bisher, die deutschsprachige Beschreibung ins Englische zu normalisieren; der sichtbare Schildtext soll dabei in seiner ursprünglichen Sprache erhalten bleiben. Ändert das Modell den erkannten Schildtext, wird die Antwort nicht stillschweigend akzeptiert. Beim echten Test mit dem vorbelegten Darkidol-Modell scheiterten auch die Reparaturen; `adaptive` erhielt deshalb die vollständige deutsche Originaleingabe. Das Beispiel prüft ausdrücklich auch diesen Schutz, es garantiert keine erfolgreiche Verfeinerung mit jedem lokalen Modell. Der englische `style_anchor` legt die Aquarellgestaltung fest und bleibt unverändert am Anfang von `base_prompt`.
+Die Vorlage nutzt `gringo1980/gemma4-creative:e2b` und schaltet `moss_negative=guide` ein. Die Szene zeigt zwei rote Füchse auf einer Mauer, einen Baum links, eine Laterne rechts und das Schild **„Grüße, Welt!“**. Prüfe am positiven Ausgang, ob die Anzahl, die Seiten und der Schriftzug erhalten geblieben sind. Der englische `style_anchor` legt die Aquarellgestaltung fest. Wenn die Sprachvorstufe scheitert, kann `adaptive` deutschen Quelltext weiterreichen. In diesem Fall steht ein Hinweis im Report.
 
 **MOSS-Profil:** Natürliche Szenenbeschreibung mit klaren Subjekten, Mengen, Handlungen und räumlichen Beziehungen. Die Länge richtet sich nach dem Inhalt; es gibt kein festes Wortbudget, kein Auffüllen auf Krea2-Längen und kein automatisches Abschneiden nach deren Grenzwerten. Gewünschte Bildschrift soll mit Träger und exaktem Wortlaut angegeben werden, etwa `a wooden sign reading "Grüße, Welt!"`. Erkannte sichtbare Beschriftungen werden auf wortgetreuen Erhalt geprüft; Satzzeichen, Großschreibung und Zeilenumbrüche bleiben geschützt. Ein Zitat in einer Stilvorgabe ist nicht automatisch eine Beschriftung, die ins Bild gehört. Mengen und sonstige Motivvorgaben werden dem Sprachmodell ausdrücklich vorgegeben; die lokale Prüfung ist kein vollständiges semantisches Verständnis jeder freien Beschreibung.
 
-Die Ausgänge bleiben `positive`, `negative`, `report`, `base_prompt`, `foreground_prompt`, `background_prompt`, `plan_json` und `review_json`. `positive` beginnt mit `foreground_prompt` und dem Hauptmotiv; Umgebung und Basis-/Stilbeschreibung folgen. Ein leerer `negative`-Ausgang ist erlaubt, und vorhandene negative Angaben werden nicht durch eine pauschale Negativliste ersetzt. Der unveränderte `style_cluster`-Regler gehört zum Pony-v7-Profil und erzeugt für MOSS keinen solchen Header.
+Die Ausgänge bleiben `positive`, `negative`, `report`, `base_prompt`, `foreground_prompt`, `background_prompt`, `plan_json` und `review_json`. Für den Bildencoder ist `positive` bestimmt. Die drei Einzeltexte bleiben auch bei Tags und Layout getrennt nutzbar. `plan_json` enthält den internen Szenenplan, wenn eine Planungsstufe aktiv ist.
+
+| `moss_format` | Inhalt von `positive` |
+|---|---|
+| `caption` (Standard) | Medium, Stil und Perspektive eröffnen den Prompt. Danach folgen Anzahl und Position der Motive, Erscheinung und Handlung. Umgebung, Licht, Farben und Details schließen ihn ab. Diese Reihenfolge ist die Oneko-Vorlage. |
+| `tags` | Ollama liefert getrennte Gruppen. Oneko fügt sie in der Reihenfolge Quality → Score → Meta → Year → Character → Series → Artist → General zusammen und lässt leere Gruppen aus. |
+| `layout_json` | Experimentelle Kombination aus der Beschreibung in `summary.caption` und den Objekten in `items`. Jedes Element hat eine Kategorie, eine Beschreibung, eine Box und gegebenenfalls den Schriftzug. |
+
+**Einzelne Person in ganzer Länge**
+
+Für eine stehende Person möglichst Anzahl, Ausschnitt, Position und gewünschte Stiefelhöhe angeben. Ein Beispiel für `word_salad` ist `A full-body fashion photograph. One adult woman stands in the center in deep snow wearing a pink coat, a rose dress, gloves and thigh-high winter boots. A snowy road winds through the pine forest behind her.`
+
+- In der Beschreibung planen Refiner und Reference Prompt Platz über dem Kopf und sichtbaren Boden unter beiden Füßen ein. Im Beispiel wird die Höhe der Winterstiefel direkt am Kleidungsstück beschrieben. Die Nodes unterscheiden knöchelhohe, wadenhohe, kniehohe, über das Knie reichende und oberschenkelhohe Stiefel. Ohne eindeutige Vorgabe wird keine Schafthöhe ergänzt.
+- Bei Tags folgt auf `1girl, solo` ein weiter Ausschnitt mit `wide shot, negative space, figure occupying only the middle half of the image height`. Die Tags `full body, generous headroom, feet in frame, wide margins above and below, ample ground below both feet` geben Platz an beiden Rändern vor. Die Schafthöhe steht beim Kleidungsstück als `thigh-high winter boots, tall shafts covering thighs`. Eine bereits gezählte Person mit Ortsangabe bleibt zusammen.
+- Bei ausdrücklich gewünschter Nähe entfällt die Anweisung für größere Kameradistanz. Die Angabe zur mittleren Bildhälfte dient als Hinweis für das Modell. Im Pink-Winter-Test füllte die Frau weiterhin etwa 86 bis 93 Prozent der Bildhöhe aus. Für genauer planbare Abstände eignet sich bei dieser Szene das JSON-Layout.
+- Beim Layout schlägt der Refiner für dieses Beispiel mit 1536 × 1024 Pixeln einen Rahmen von 450 × 840 Pixeln vor. Das lässt oben 82 und unten 102 Pixel frei. Eine geeignete Box des Sprachmodells kann erhalten bleiben. Der Refiner korrigiert zu breite oder randfüllende Vorschläge und meldet das im `report`. Eine explizite Seitenangabe hat Vorrang.
+- Die Personenbeschreibung kann im entsprechenden Eintrag unter `items` stehen. Dann enthält `summary.caption` den Bildaufbau und die Umgebung. Getragene Kleidung wird bei eindeutiger Zuordnung mit der Person gruppiert. Separate Kleidungsstücke oder eigene beschriftete Objekte behalten ihre Box.
+
+Für Gruppen, sitzende Personen, erkennbare Fernaufnahmen und ausdrücklich vorgegebene Bildanteile entfällt der automatische Rahmen. Beim Reference Prompt haben explizite Längenvorgaben Vorrang. Aufschriften und feste Stilanfänge bleiben geschützt. Für einen Seed-Vergleich den fertigen Positivprompt und den Negativprompt festhalten und nur den Seed des Samplers variieren.
+
+Für das Layout `moss_width` und `moss_height` auf die tatsächliche Bildgröße in Pixeln setzen oder mit den entsprechenden Ausgängen der Größen-Node verbinden. Beide Maße müssen durch 16 teilbar sein. Bei 1536 × 1024 Pixeln liegt die linke obere Ecke bei Y = −512 und X = −768. Aus einem Ollama-Entwurf mit Pixelkanten `[176, 224, 800, 864]` ab links oben erzeugt Oneko die Modellbox `[-288, -592, 352, 32]` in der Reihenfolge `[y_min, x_min, y_max, x_max]`. Im JSON stehen `bbox_coord_space="abs_centralized"` und `bbox_format="yxyx"`. Das Layout liefert eine räumliche Vorgabe. Ob das Bildmodell sie trifft, hängt auch vom Checkpoint ab.
+
+Mit `moss_negative=optional` darf der Negativprompt leer bleiben. `guide` ergänzt die fünf Empfehlungen für MOSS-Image-Base und behält weitere Ausschlüsse. Der [MOSS-Guide](https://github.com/OpenMOSS/MOSS-Image/blob/main/USERGUIDE.md) nennt für Base einen CFG-Bereich von 3 bis 6. Für längere Beschreibungen empfiehlt sich 3 als Startwert. Die Node verändert keine Samplerwerte.
 
 Die bisherigen Modi gelten auch für MOSS:
 
@@ -154,9 +176,38 @@ Die bisherigen Modi gelten auch für MOSS:
 | `strict` | Verlangt eine gültige Antwort und meldet einen Fehler, wenn auch die Reparaturversuche scheitern. |
 | `continue` | Verwendet noch verfügbare Antwortteile und dokumentiert ignorierte Probleme im Report; fehlende oder fehlerhafte Angaben sind dadurch nicht automatisch behoben. |
 
-`pipeline_mode` (`single`, `plan_compile`, `plan_compile_review`), Seed-Verhalten, Sprachvorverarbeitung und automatisches Entladen des Ollama-Modells bleiben erhalten. Normales Textprompting ist hier der Umfang; Layout-/BBox-Ausgaben sind nicht Teil dieses Profils. Das Profil folgt der [offiziellen MOSS-Anleitung](https://github.com/OpenMOSS/MOSS-Image/blob/main/USERGUIDE.md) und den Regeln des [offiziellen Prompt-Enhancers](https://github.com/OpenMOSS/MOSS-Image/blob/main/skills/moss-image-prompt-enhancer/SKILL.md).
+Die Modi `single`, `plan_compile` und `plan_compile_review` bleiben verfügbar. Tags und Layout benötigen nach der Beschreibung einen zusätzlichen Ollama-Aufruf. Bei einer fehlerhaften Struktur versucht die Node einmal, das Ergebnis korrigieren zu lassen. Scheitert die Formatierung, meldet `strict` einen Fehler. In den beiden anderen Modi erhältst du die Beschreibung und den Hinweis `moss_format=caption fallback` im Report. Wer im nächsten Schritt JSON parst, sollte `strict` wählen. Das Modell wird bei aktivem `unload_after_run` nach dem letzten Aufruf entladen.
 
-Für die Bildpipeline `positive` und `negative` mit den Text-Eingängen des vorhandenen MOSS-Balancers beziehungsweise der Text-Encode-Nodes verbinden. Dort weiterhin den MOSS-Textencoder mit `clip_type=moss_image` verwenden. Das Refiner-Profil ersetzt keinen Textencoder und ändert keine Sampler-Einstellungen.
+Für die Bildpipeline `positive` und `negative` mit den Text-Eingängen des MOSS-Balancers oder der Text-Encode-Nodes verbinden. Dort den MOSS-Textencoder mit `clip_type=moss_image` verwenden. **Ollama Reference Prompt** liefert bei `moss_image` direkt eine Beschreibung. Für Tags oder Layout die Ausgabe **Präprompt** wählen und die sechs Felder mit dem Refiner verbinden. Beide Nodes prüfen erkennbare Widersprüche bei expliziten Personenzahlen. Mehrdeutige Formulierungen und die tatsächliche Bildwirkung bleiben prüfbedürftig.
+
+## Anima mit Ollama
+
+Für `target_profile=anima` empfiehlt sich ein kurzer Stilanker oder die Vorgabe im Quelltext. Beispiel für zwei getrennte Personen im selben Bild
+
+```text
+Watercolor, year 2025, @sample_artist. Two women wait at a station.
+Mira on the left wears a red scarf. Ava on the right wears a green hat.
+```
+
+Der Refiner kombiniert eine Tagzeile mit englischen Sätzen. Anima-Tags werden kleingeschrieben. `@sample_artist` wird als `@sample artist` ausgegeben. Einträge wie `score_7` behalten ihren Unterstrich. Der Platzhalter für den Künstler kann entfallen. Für Anima Base lässt sich ein Score von 1 bis 9 explizit angeben. Ohne Vorgabe bleiben die Ausgaben frei von Score-Tags, wie es die [Anima-Modellkarte](https://huggingface.co/circlestone-labs/Anima#prompting) für Aesthetic empfiehlt. Bei Referenzbildern im Modus **Präprompt** die Stilvorgaben über `style_anchor` und die Beschreibungen der Personen über die passenden räumlichen Felder weitergeben.
+
+### Ganzkörperaufnahme mit Anima
+
+Für eine Einzelperson die gewünschte Perspektive und die Kleidung im Szenentext nennen. Für die automatische Tagzeile `style_anchor` leer lassen.
+
+```text
+A full-body fashion photograph of one adult woman from a low camera angle.
+She wears a pink coat, a leather dress, thigh-high boots and satin gloves.
+She stands on a snow-covered road. Behind her, a pine forest catches the winter light.
+```
+
+Zur Beschreibung passt die Tagzeile `masterpiece, best quality, 1girl, solo, full body, long shot, feet in frame, thighhigh boots, low angle, fashion photography`. Die Altersangabe bleibt im Satz erhalten. Für die erkannte Einzelperson beschreiben die Nodes innerhalb des Wortlimits auch Platz über dem Kopf und Boden unter beiden Füßen. Die Figur soll ungefähr drei Viertel der Bildhöhe einnehmen. Das Modell kann sie größer darstellen. Ein vorgegebener Stilanker hat Vorrang. Bei Gruppen entfällt die automatische Solo-Angabe.
+
+Für die Schafthöhe funktionieren zum Beispiel `ankle boots`, `mid-calf boots`, `knee-high boots`, `over-the-knee boots` und `thigh-high boots`. Die Nodes berücksichtigen auch deutsche Angaben wie „kniehohe Lederstiefel“ und „oberschenkelhohe Winterstiefel“. Der Zusatz zum Schaft bleibt an das vorhandene Paar gebunden. Ohne klare Vorgabe bleibt die Höhe offen. Im Modus `continue` und bei expliziten Längenvorgaben im Reference Prompt werden keine zusätzlichen Sätze erzwungen.
+
+Beide Nodes prüfen eindeutige Widersprüche zwischen der Personenzahl in der Tagzeile und im Text. Sie vergleichen häufige Bezeichnungen für Kleidung, Farben, Materialien und Kamerawinkel mit der Eingabe. Das ist eine Wortprüfung. Sie erkennt weder alle Synonyme noch jede vertauschte Zuordnung. Der Reference Prompt berücksichtigt knappe Längenwünsche und prüft beim Modus **Beides** die vollständige Ausgabe und die Szenennotizen getrennt.
+
+Fehlen wichtige Details, kann der Refiner zusammenhängende englische Sätze aus der Eingabe wiederherstellen. Dafür müssen die Abschnitte innerhalb von 140 Wörtern im Vordergrund und 90 im Hintergrund bleiben. Im Bericht erscheint dann `source restored`, bei ergänztem Bildrand zusätzlich `+ framing`. Das funktioniert im Modus `adaptive` auch bei einem Ausfall von Ollama. Bei `continue` bleiben unvollständige Modelltexte erhalten. Die Bildränder im fertigen Bild hängen weiterhin von Modell und Seed ab.
 
 ## MOSS: Conditioning Adjust
 

@@ -152,6 +152,15 @@ class SpatialPromptInputTests(unittest.TestCase):
         for term in refiner.ANIMA_SPATIAL_NEGATIVE_TERMS:
             self.assertIn(term, result[1])
 
+    def test_anima_distinct_subjects_do_not_share_a_single_position_reference(self):
+        text = refiner._spatial_fallback_text(
+            "anima", left="a red fox", right="a white wolf",
+            existing_text="A red fox watches a white wolf in the snow.",
+        )
+        self.assertIn("on the left, a red fox.", text)
+        self.assertIn("on the right, a white wolf.", text)
+        self.assertNotIn("same main figure", text)
+
     def test_anima_local_fallback_prioritizes_regional_subject(self):
         result = refiner._local_fallback_result(
             "anima",

@@ -1,5 +1,101 @@
 # Validierungsstand
 
+## Release 0.4.0 — 20.12.2026
+
+Der isolierte Quellstand für das Release bestand mit **1.942 Python-Tests, 114 Untertests und 92 JavaScript-Tests**. Zwei Windows-Tests für symbolische Links wurden wegen fehlender Berechtigungen übersprungen. Die Python-Prüfung verwendete den CPU-Modus von ComfyUI 0.48.2. Die dokumentierten Bildtests für MOSS und Anima stehen unten.
+
+Die Testzahlen der früheren Entwicklungsstände enthalten auch Prüfungen für lokale Vokabular-Erweiterungen. Diese gehören nicht zu Version 0.4.0. Der Release-Vergleich umfasst ausschließlich die zur Veröffentlichung ausgewählten Dateien.
+
+## MOSS-Tags · Freiraum bei Ganzkörperaufnahmen · 20.12.2026
+
+Der Vergleich verwendet die letzte Tag-Fassung der vorigen Pink-Winter-Serie als Ausgangspunkt. Der Refiner verarbeitete dieselben gespeicherten Ollama-Antworten mit festem Sprachmodell-Seed 20261114. Der neue Prompt beschreibt einen weiteren Ausschnitt und freien Raum an beiden Rändern. Die übrigen Motivangaben, die Stiefelhöhe und der Negativprompt blieben im abschließenden Vergleich unverändert. Eine zweite gespeicherte Gemma-Antwort lieferte dieselben Angaben zum Bildrand.
+
+Für die Sichtprüfung erzeugte ComfyUI mit Fwaun MOSS v5.1 BF16 zehn Bilder bei 1536 × 1024, Euler/simple, 50 Schritten, CFG 3 und Denoise 1. Sieben Versuche prüften andere Formulierungen und die Reihenfolge der Tags. Die drei folgenden Bilder verwenden denselben endgültigen Prompt. Die Abstände zur obersten Haarlinie und zur untersten sichtbaren Schuhkante sind visuelle Schätzungen in Pixeln.
+
+| Bild-Seed | Oben vorher → neu | Unten vorher → neu | Sichtprüfung |
+|---|---|---|---|
+| 20261114 | 30 → 30 | 20 → 40 | Über dem Kopf bleibt es knapp. Die Schuhe stehen getrennt. |
+| 20261115 | 5 → 65 | 25 → 40 | An beiden Rändern ist mehr Platz. Beide Schäfte reichen über die Knie. |
+| 20261116 | 100 → 85 | 60 → 60 | Der obere Rand ist etwas kleiner. Der Mantel verdeckt einen Schaftrand. |
+
+Alle drei Bilder zeigen eine Frau mit beiden Füßen innerhalb des Bildes. Die Aufforderung zur mittleren Bildhälfte führte bei diesem Finetune zu keiner exakten Skalierung. Die engste Stelle der Serie verbesserte sich. Beim vorigen JSON-Test waren die Abstände unter den Schuhen gleichmäßiger.
+
+Geprüft wurden Seed, Positiv- und Negativtext, Auftrag, Abschlussstatus, Abmessungen und eingebetteter Workflow aller zehn Bilder. Der separat geladene Refiner reproduzierte den endgültigen Positivprompt exakt. Der Workflow mit angeschlossenem Refiner und `moss_format=tags` bestand die native ComfyUI-Validierung. **1.944 Python-Tests, 123 Untertests und 92 JavaScript-Tests** bestanden. Zwei Windows-Tests für symbolische Links wurden wegen fehlender Rechte übersprungen.
+
+## MOSS · Bildrand und Stiefelhöhe · 20.12.2026
+
+Mit der abschließenden Fassung bestanden **1.938 Python-Tests, 123 Untertests und 92 JavaScript-Tests**. Zwei Windows-Tests für symbolische Links erforderten nicht verfügbare Rechte. Die Prüfungen umfassen unter anderem Schafthöhen, Schrift im Bild, getrennt abgestellte oder gehaltene Stiefel, Entfernungsangaben, vorgegebene Bildanteile sowie Sitz- und Stehposen.
+
+Der Prompt Refiner verarbeitete den englischen Pink-Winter-Text mit den gespeicherten Ollama-Antworten der vorigen MOSS-Serie. Für die Bildreihe blieb der Ollama-Seed auf 20261114. Ein zusätzlicher frischer Lauf mit `gringo1980/gemma4-creative:e2b` lieferte dieselbe Beschreibung, aber abweichende Tags und weitere Objekte im Layout. Beide Textvarianten erhielten die Schafthöhe und genau eine Personenbox. Die gespeicherten Layout-Antworten zu drei Ollama-Seeds ergaben ebenfalls dieselbe Personenbox. Der direkte Reference Prompt beschrieb im frischen Texttest die hohen Schäfte und den Schnee unter den Schuhen.
+
+Der aktuelle Node-Code lief in einem eigenen Prozess mit ComfyUI-Python. Die laufende ComfyUI-Instanz erzeugte aus den fertigen Prompts neun Vergleichsbilder und drei Vorversuche mit kürzeren Tags. Modell und Einstellungen entsprachen dem vorherigen Durchlauf mit Fwaun MOSS v5.1 BF16, 1536 × 1024, Euler/simple, 50 Schritten, CFG 3 und Denoise 1. Für alle zwölf PNGs wurden Bildgröße, eingebetteter Workflow, Auftrag, Abschlussstatus und Seed geprüft. Der Workflow mit angeschlossenem Refiner bestand die native Eingabevalidierung für alle drei Promptarten.
+
+| Bild-Seed | Beschreibung | Tags | JSON-Layout |
+|---|---|---|---|
+| 20261114 | Schuhspitzen teils im Schnee, ca. 50 px | Sohlen teilweise im Schnee, ca. 25 px | Schäfte fast bis zum Kleidsaum, ca. 110 px |
+| 20261115 | Beide Füße getrennt, ca. 30 px | Oben sehr knapp, unten ca. 25 px | Beide Schäfte über dem Knie, ca. 105 px |
+| 20261116 | Schäfte am unteren Oberschenkel, ca. 60 px | Beine gekreuzt, beide Schuhe sichtbar, ca. 60 px | Hohe Schäfte bis nahe an den Kleidsaum, ca. 105 px |
+
+Die Abstände zum unteren Bildrand sind visuell geschätzt. Alle neun abschließenden Bilder zeigen genau eine Frau mit Stiefeln bis zu den Oberschenkeln. In keinem Bild schneidet der Bildrand einen Fuß ab. Das Layout mit der Personenbox `[-430, -225, 410, 225]` ließ am verlässlichsten Platz für die Füße. Bei 20261115 ließ die kürzere Tag-Fassung nur etwa 5 Pixel unter dem vorderen Schuh. Die ergänzten Angaben zu Bildrand und Schafthöhe brachten beide Schuhe getrennt ins Bild. Die Ergebnisse gelten für dieses Motiv und diesen Finetune.
+
+## Anima · Bildrand und Stiefelhöhe · 20.12.2026
+
+Nach den Änderungen bestanden **1.878 Python-Tests und 123 Untertests sowie 92 JavaScript-Tests**. Zwei Windows-Tests für symbolische Links wurden wegen fehlender Berechtigungen übersprungen. Geprüft wurden fünf Schafthöhen, Verneinungen, Bildaufschriften, Stiefel und Strümpfe im selben Satz, mehrdeutige Zuordnungen, Wortgrenzen und wiederholte Verarbeitung.
+
+Für Pink Winter wurden der englische Ausgangstext, Ollama-Seed 20261114 und die Einstellungen der vorherigen Anima-Serie beibehalten. Die abschließende Fassung des Prompt Refiners verarbeitete die neu erzeugten lokalen Gemma-Antworten und die Antworten der vorigen Serie. Der Positivtext blieb gleich, die Negativtexte unterschieden sich. Für den Reference Prompt wurden die gespeicherten Antworten erneut verarbeitet. Beide Nodes gaben `long shot, feet in frame, thighhigh boots` und die Beschreibung der hohen Schäfte aus.
+
+ComfyUI erzeugte mit AnimaBreeze, 1536 × 1024, ER SDE/simple, 30 Schritten, CFG 4 und Denoise 1 drei Hauptbilder und drei Kontrollbilder mit dem vorigen Negativtext. Acht vorangehende Versuche untersuchten unterschiedliche Formulierungen und Taggewichte. Für alle 14 PNGs wurden Bildgröße, Seed, Auftrag, Abschlussstatus und eingebetteter Workflow kontrolliert. Der endgültige Positivtext verwendet keine zusätzlichen Taggewichte.
+
+| Seed | Sichtprüfung der Hauptbilder | Abstand der tieferen Stiefelspitze zum Bildrand, geschätzt |
+|---|---|---|
+| 20261114 | Beide Schäfte reichen etwa bis zur Oberschenkelmitte. | 50 px |
+| 20261115 | Beide Stiefel sind klar zu erkennen. Die vorher angeschnittene Spitze liegt im Bild. | 45 px |
+| 20261116 | Die Schäfte reichen bis zum unteren bis mittleren Oberschenkel. Schnee verdeckt einen Teil des bildrechten Absatzes. | 24 px |
+
+Alle sechs Bilder der beiden abschließenden Serien zeigten jeweils eine Person ohne am Bildrand abgeschnittene Füße. Die Größenangabe von drei Vierteln der Bildhöhe wurde nur näherungsweise umgesetzt. Die Figuren füllen mehr vom Bild aus. Das Ergebnis gilt für diese Szene und die drei getesteten Seeds.
+
+## Anima-Ganzfiguren · Pink Winter · 20.12.2026
+
+**1.824 Python-Tests und 123 Untertests sowie 92 JavaScript-Tests bestanden.** Zwei Tests für symbolische Links wurden wegen fehlender Windows-Berechtigungen übersprungen. Neue Fälle decken widersprüchliche Personenzahlen, räumlich getrennte Personen, Kleidungsstücke, Aufschriften, den Bildausschnitt und die Wiederherstellung englischer Absätze ab.
+
+Der Prompt Refiner verarbeitete den ursprünglichen englischen Text mit `gringo1980/gemma4-creative:e2b` auf der CPU. Ollama-Seed 20261114, Temperatur 0,25, Top-p 0,9 und Kontext 4096 blieben gleich. Die neue Rohantwort enthielt bereits Handschuhe und Stiefel. Weil Teile der Farbpalette fehlten, übernahm der Refiner alle sechs Absätze aus der Vorlage. Die fertige Version reproduzierte mit den gespeicherten Antworten alle acht Node-Ausgaben. Auch die frühere unvollständige Rohantwort und der lokale Ausweichpfad ergaben für diese Vorlage denselben neuen Positivprompt.
+
+ComfyUI erzeugte die Bilder mit AnimaBreeze, Qwen3 0.6B, Qwen-Image-VAE, 1536 × 1024, ER SDE/simple, 30 Schritten, CFG 4 und Denoise 1. Für die drei Bild-Seeds blieb die jeweilige Promptfassung unverändert. Die Positiv- und Negativtexte kamen aus der separat geladenen aktualisierten Node. Bei allen neun neuen Bildern stimmten Auftrag, Bildgröße und eingebetteter Workflow mit den gespeicherten Daten überein.
+
+| Bild-Seed | Frühere Node | Aktualisierte Node | Neuer Positivprompt mit altem Negativprompt |
+|---|---|---|---|
+| 20261114 | Barfuß, keine Handschuhe | Stiefel und Handschuhe, unten sehr knapp | Beide Stiefel im Bild |
+| 20261115 | Vordere Schuhspitze fehlt, keine Handschuhe | Stiefel und Handschuhe, eine Spitze angeschnitten | Eine Spitze angeschnitten |
+| 20261116 | Beine wirken verschmolzen, keine Handschuhe | Beide Beine klar getrennt, Stiefel und Handschuhe sichtbar | Zusätzliche nackte Zehen am unteren Bildrand |
+
+Alle drei Hauptbilder zeigten jeweils eine Frau. Die Stiefel reichten ungefähr bis zum Knie. Schon die frühere Serie zeigte keine zweite Person. Eine allgemeine Verbesserung der Verdopplungsrate lässt sich aus dieser Szene nicht ableiten. Drei zusätzliche Varianten für 20261115 mit früherem Hinweis auf die Bildränder, zusätzlichem `wide shot` oder veränderten Negativbegriffen behoben den Beschnitt nicht. Sie wurden verworfen.
+
+Der Reference Prompt wurde separat mit derselben Textvorlage ohne Referenzbild geprüft. Gemma benötigte eine Korrekturanfrage. Beim erneuten Verarbeiten der Originalantworten entfernte die fertige Node einen erfundenen Künstlerplatzhalter und wiederholte Kleidungsangaben aus der Tagzeile. Die Bildserie verwendet den Prompt Refiner.
+
+## MOSS-Ganzfiguren · Pink Winter · 20.12.2026
+
+Nach den Änderungen bestanden **1.732 Python-Tests und 123 Untertests** sowie **92 JavaScript-Tests**. Zwei Windows-Tests für symbolische Links wurden wegen fehlender Berechtigungen übersprungen. Die zusätzlichen Tests prüfen die Zuordnung von Kleidung, Aufschriften, Seitenangaben, Personenanzahl und Ausschnitt. Die Reference-Prompt-Node wurde mit simulierten Antworten getestet.
+
+Für den Bildvergleich lieferte der geänderte Prompt Refiner die englische Beschreibung, die Tags und das JSON-Layout. `gringo1980/gemma4-creative:e2b` lief lokal auf der CPU mit Seed 20261114, Temperatur 0,25, Top-p 0,9 und Kontext 4096. Pro Format blieben die fertigen Texte für die drei Bild-Seeds 20261114, 20261115 und 20261116 gleich. Die gespeicherten Ollama-Antworten ergaben nach erneuter Verarbeitung mit dem abschließenden Code dieselben drei Positivprompts. Bei zusätzlichen JSON-Textläufen mit variierendem Ollama-Seed blieben die Personenkoordinaten gleich. Für 20261115 war eine Korrekturanfrage nötig.
+
+ComfyUI erzeugte neun Bilder mit Fwaun MOSS v5.1 BF16, Qwen3.5 9B W4A8 GPTQ, Flux2-VAE Small, 1536 × 1024, Euler/simple, 50 Schritten, CFG 3, Denoise 1 und dem gemeinsamen Guide-Negativprompt. Prompt und Workflow in allen neun PNGs stimmten mit den Aufträgen überein. Alle Bilder zeigten bei der Sichtprüfung je eine Frau von Kopf bis Fuß ohne erkennbare Motivverdopplung.
+
+Im früheren JSON-Bild mit Seed 20261114 waren die Füße abgeschnitten. Bei einer Personenbox von `[-451, -250, 481, 250]` im neuen Layout lagen Kopf und Stiefel in allen drei Bildern nah an den gewünschten Grenzen. Die Tags ließen mehr Variation in der Position zu. Beim dritten JSON-Bild reichten die Stiefel nur bis knapp unter die Knie. Die Sichtprüfung betrifft eine Szene und einen Finetune. Eine allgemeine Fehlerquote oder eine Verringerung der Verdopplungshäufigkeit lässt sich daraus nicht ableiten.
+
+## Ollama für MOSS und Anima · 20.12.2026
+
+Die gesamte Oneko-Suite auf der vorhandenen ComfyUI-Python-Umgebung bestand mit **1.655 Tests und 120 Untertests**. Zwei Tests des Hero-Dateibrowsers und Dokumentlesers wurden übersprungen, weil Windows das Erstellen symbolischer Links verweigerte. Zusätzlich bestanden alle **92 JavaScript-Tests**.
+
+Für den Prompt Refiner lief `gringo1980/gemma4-creative:e2b` lokal auf der CPU. Bei der Winterszene mit Seed 38, Temperatur 0,25 und Kontext 4096 blieb eine Frau im rosa Mantel links und das Schild **„Café Rosa“** rechts. Die Layoutausgabe enthielt ein Personenrechteck und ein Schild mit genau diesem Text. Die Tests sichern zusätzlich die lokale Koordinatenumrechnung, die Tagreihenfolge und die Korrektur mehrfach ausgegebener Seitenangaben ab. Beim [Workflow mit den zwei Füchsen](../examples/oneko_moss_prompt_refiner.json) blieben das Schild **„Grüße, Welt!“**, der Baum links und die Laterne rechts erhalten.
+
+Gemma lieferte für die Fuchsszene eine längere räumliche Beschreibung innerhalb der Tagliste. Bei der erneuten Verarbeitung der aufgezeichneten Modellantwort blieben die räumliche Phrase und das Komma in **„Grüße, Welt!“** erhalten. Die Ausgabe begann mit `best quality, highres`.
+
+Beim Anima-Versuch am Bahnhof trug Mira links den roten Schal und Ava rechts den grünen Hut. Die Tagzeile übernahm `year 2025` und `@sample artist` ohne automatischen Score. Die korrigierte Fassung enthält keine Vorgaben für eine Flughafenhalle aus den Tag-Presets anderer Profile.
+
+Beim installierten `qwen3-vl:4b` lieferte die Sprachvorstufe zunächst trotz `think=false` keinen Antworttext. Mit der expliziten Textvorlage gelang die Übersetzung. Die drei anschließenden Beschreibungsversuche bestanden die Prüfung von **„Café Rosa“** nicht. `adaptive` behielt die Übersetzung inklusive Schildtext. Tags und Layout wurden daraus erzeugt. Anima hielt im selben Test die beiden Personen und ihre Zuordnung auseinander. Beim Abschluss des separaten CPU-Tests überschritt die Entladebestätigung das Zeitlimit von zehn Sekunden. Der Testprozess wurde beendet.
+
+Die Referenz-Node wurde mit simulierten Modellantworten geprüft. Die Versuche betreffen Texte und JSON-Daten. Bildqualität, tatsächliche Platzierung im generierten Bild und ein Speichern-/Neuladen-Zyklus im Frontend wurden hierfür nicht überprüft.
+
 ## HiResFix Tiled: Wavelet-Farbkorrektur — 02.12.2026
 
 **1.513 Python-Tests und 66 Untertests bestanden, 2 Tests übersprungen, 15,01 s.** Geprüft mit `python -B -s tools/run_tests.py -q -p no:cacheprovider --basetemp <neuer Testordner>` auf CPU unter ComfyUI 0.47.0, Python 3.12.10 und PyTorch 2.11.0+cu130.

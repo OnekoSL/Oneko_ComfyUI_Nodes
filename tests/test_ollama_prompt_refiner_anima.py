@@ -27,6 +27,15 @@ def anima_result(foreground, background, word_salad="archivist crystal workshop 
 
 
 class AnimaNaturalPromptTests(unittest.TestCase):
+    def test_station_does_not_become_an_airport_and_short_background_survives(self):
+        source = "Two women wait at a station. Mira wears a red scarf. Ava wears a green hat."
+        prompt = refiner._build_generation_prompt("anima", source, "", 430)
+        self.assertNotIn("airport", prompt)
+        self.assertNotIn("clean linework", prompt)
+        result = anima_result(source, "Soft rain falls.", word_salad=source)
+        self.assertIn("Mira wears a red scarf.", result[4])
+        self.assertEqual(result[5], "Soft rain falls.")
+
     def test_background_candidates_do_not_turn_word_fragments_into_rooms(self):
         for source in ("botanist beside a greenhouse", "mushrooms", "warehouse"):
             with self.subTest(source=source):
@@ -55,7 +64,7 @@ class AnimaNaturalPromptTests(unittest.TestCase):
             "Her cautious smile makes the quiet scene feel hopeful and mysterious.",
         )
         positive, _, _, base, foreground, background = result
-        self.assertTrue(base.startswith("masterpiece, best quality, score_9, score_8_up, score_7_up"))
+        self.assertEqual(base, "masterpiece, best quality")
         self.assertTrue(positive.startswith(base + "\n\n"))
         self.assertLessEqual(refiner._word_count(positive), refiner.ANIMA_POSITIVE_WORD_RANGE[1])
         self.assertIn("A silver-haired archivist opens a sealed book", foreground)
@@ -114,6 +123,81 @@ class AnimaNaturalPromptTests(unittest.TestCase):
         self.assertEqual(base.count("best quality"), 1)
         self.assertEqual(base.count("clean linework"), 1)
         self.assertTrue(positive.startswith(base + "\n\n"))
+
+    def test_only_user_controls_survive_generated_scores_and_artists_across_modes(self):
+        source = "winter forest, @A_B, score_7, year_2025, safe"
+        data = {
+            "base_prompt": "masterpiece, best_quality, score_8_up, score_9, score_12, year 2000, "
+                           "nsfw, @imaginary, @A_B, digital_art",
+            "foreground_prompt": "Three tall pines bend in the winter wind.",
+            "background_prompt": "A distant snowfield reflects the evening light.",
+            "negative": "bad_anatomy, score_2, score_3_up, blurry, @imaginary, nsfw",
+            "report": "Kept the winter forest.",
+        }
+        for mode in refiner.FALLBACK_MODES:
+            with self.subTest(mode=mode):
+                positive, negative, _, base, _, _ = refiner._postprocess_result(
+                    data, "anima", source, "", fallback_mode=mode,
+                )
+                self.assertEqual(base.count("@a b"), 1)
+                self.assertEqual(base.count("score_"), 1)
+                self.assertIn("score_7, year 2025, safe, @a b", base)
+                self.assertIn("digital art", base)
+                self.assertNotIn("year 2000", base)
+                self.assertNotIn("nsfw", positive + negative)
+                self.assertNotIn("imaginary", positive + negative)
+                self.assertNotIn("score", negative)
+                self.assertIn("bad anatomy", negative)
+                self.assertIn("chromatic aberration", negative)
+
+    def test_anchor_is_normalized_without_injecting_any_default_tags(self):
+        base = refiner._anima_base_prompt_from_provided(
+            "@invented, score_9, safe", "forest, @A_B",
+            "year 1999, score_4, score_8_up, @A_B, traditional_media",
+        )
+        self.assertEqual(base, "year 1999, score_4, @a b, traditional media")
+
+    def test_quoted_lettering_and_scene_words_do_not_create_controls(self):
+        source = 'A bank safe bears a sign reading "@Handle_24, score_8".'
+        positive, _, _, base, foreground, _ = anima_result(
+            source, "Warm light catches the door hinges in the vault.", word_salad=source,
+        )
+        self.assertEqual(base, "masterpiece, best quality")
+        self.assertEqual(foreground, source)
+        self.assertEqual(positive.count("@Handle_24"), 1)
+
+    def test_invented_artist_handle_is_not_kept_in_the_scene(self):
+        foreground = "A landscape by @invented_artist shows a valley in sunlight."
+        result = anima_result(foreground, "A winding path leads into the distance.", word_salad="valley")
+        self.assertEqual(result[4], "A landscape shows a valley in sunlight.")
+
+    def test_control_tags_remain_in_base_only_during_local_recovery(self):
+        source = "year 2022, @Ink_Pen, score_5, snowy mountains over a lake"
+        local = refiner._local_fallback_result("anima", source, "", 430, "invalid response")
+        partial = refiner._continue_result(
+            "anima", source, "",
+            [("initial", '{"base_prompt": "score_7_up, nsfw, @invented, watercolor"}')],
+            "invalid response",
+        )
+        for result in (local, partial):
+            with self.subTest(base=result[3]):
+                self.assertIn("year 2022, score_5, @ink pen", result[3])
+                self.assertNotIn("nsfw", result[3])
+                self.assertNotIn("invented", result[0])
+                self.assertNotIn("score_7_up", result[0])
+                self.assertIn("mountains", result[4])
+                for tag in ("ink", "@", "score", "2022"):
+                    self.assertNotIn(tag, (result[4] + result[5]).lower())
+
+    def test_generation_hints_preserve_artist_and_avoid_pony_controls(self):
+        prompt = refiner._build_generation_prompt("anima", "a forest, @Soft_Pen, year 2020", "", 430)
+        self.assertIn("fixed_base_tags: masterpiece, best quality, year 2020, @soft pen", prompt)
+        self.assertNotIn("score_8_up", prompt)
+        self.assertNotIn("180 to 260", prompt)
+        self.assertIn("For multiple characters", prompt)
+        self.assertIn("do not add a character", prompt)
+        tags = refiner._candidate_data("anima", "a forest, @Soft_Pen", "")["foreground_candidates"]
+        self.assertNotIn("soft_pen", tags)
 
     def test_anima_fallback_does_not_turn_meta_tags_into_subject(self):
         positive = anima_result(

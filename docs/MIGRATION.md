@@ -52,13 +52,15 @@ Explizite Preview-Methoden gelten nur für ihren Callback. `default` übernimmt 
 
 ## MOSS: Ollama Prompt Refiner
 
-Im vorhandenen `OnekoOllamaPromptRefiner` steht zusätzlich `target_profile=moss_image` zur Verfügung. ComfyUI nach Ende laufender Aufträge neu starten und die Browserseite neu laden. Anschließend das Profil ausdrücklich auswählen; das bisherige Standardprofil `pony_v7`, bestehende Workflowwerte, Node-ID, Widgetreihenfolge, acht Ausgänge und Seeds bleiben unverändert. Kein Austausch der Node oder neue Verkabelung nötig.
+Für `OnekoOllamaPromptRefiner` und `OnekoOllamaReferencePrompt` nach Ende laufender Aufträge ComfyUI neu starten und die Browserseite neu laden. Alle bisherigen Widgetpositionen, Node-IDs und Ausgänge bleiben erhalten. Am Refiner kommen am Ende `moss_format`, `moss_negative`, `moss_width` und `moss_height` hinzu. Sie wirken nur bei `target_profile=moss_image`.
 
-MOSS verwendet natürliche Beschreibungen ohne festes Wortbudget. `positive` beginnt mit dem Hauptmotiv, anschließend folgen Umgebung und Stil. `negative` darf leer sein und erhält keine pauschalen Text-/Logo-Ausschlüsse. Gewünschte Bildschrift mit Träger und Anführungszeichen angeben, zum Beispiel `a sign reading "Grüße, Welt!"`. Erkannte Bildtexte werden auch bei der Sprachvorverarbeitung und in den räumlichen Eingängen auf unveränderten Wortlaut geprüft.
+Die MOSS-Beschreibung beginnt jetzt mit Medium, Stil und Bildaufbau. Es folgen Hauptmotiv und Umgebung. `moss_format=caption` und `moss_negative=optional` sind voreingestellt. `tags` und `layout_json` formatieren nur `positive` um. Für `layout_json` müssen Breite und Höhe mit der Bildgröße im Workflow übereinstimmen. `moss_negative=guide` ergänzt die fünf empfohlenen Negativ-Tags. Für gewünschte Schrift den Träger und den exakten Text angeben, etwa `a sign reading "Grüße, Welt!"`.
 
 Die bestehende Sprachvorstufe versucht, Beschreibungen ins Englische zu übertragen. Bildschrift behält ihre Originalsprache; ein Modell kann diese Vorgabe dennoch verletzen. `adaptive` versucht Reparaturen und fällt nötigenfalls auf die unveränderten Quellen zurück, die dann noch Deutsch enthalten können. `strict` meldet gescheiterte Validierung, `continue` kann fehlerhafte Antwortteile mit Warnung weiterreichen. Den Report beachten; eine unveränderte Ausgabe beweist keine englische Sprache. Stilanker bleiben wie bisher unverändert.
 
-[Testvorlage](../examples/oneko_moss_prompt_refiner.json), [Bedienhinweise](../examples/README.md#moss-ollama-prompt-refiner) und [Prüfgrenzen](VALIDIERUNG.md). Layout-/BBox-Modus ist nicht Bestandteil dieses Profils.
+Das Profil `anima` setzt keine automatischen Score-Tags mehr. Für Anima Base kann beispielsweise `score_7` im Quelltext stehen. Wer bisher `score_8_up` oder `score_7_up` im Anima-Stilanker hatte, sollte diese Einträge entfernen. Die neue Tagverarbeitung lässt diese Varianten weg.
+
+[Testvorlage](../examples/oneko_moss_prompt_refiner.json) · [Bedienhinweise](../examples/README.md#moss-ollama-prompt-refiner) · [Prüfgrenzen](VALIDIERUNG.md).
 
 ## MOSS: Conditioning Adjust und Encoder-Kontext
 

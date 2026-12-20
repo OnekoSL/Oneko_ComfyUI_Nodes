@@ -96,9 +96,9 @@ class MossPromptProfileTests(unittest.TestCase):
             self.assertNotIn(motif, prompt.lower())
         self.assertEqual(refiner._candidate_few_shot_example('moss_image', SOURCE, ANCHOR), '')
 
-    def test_subject_first_result_preserves_counts_positions_anchor_and_visible_text(self):
+    def test_style_first_result_preserves_counts_positions_anchor_and_visible_text(self):
         positive, negative, _report, base, foreground, background = self.postprocess()
-        self.assertTrue(positive.startswith(foreground))
+        self.assertEqual(positive, "\n\n".join((base, foreground, background)))
         self.assertLess(positive.index(foreground), positive.index(background))
         self.assertTrue(base.startswith(ANCHOR))
         self.assertIn('three blue glass bottles', positive)
@@ -119,6 +119,72 @@ class MossPromptProfileTests(unittest.TestCase):
         self.assertEqual(result[4], response['foreground_prompt'])
         self.assertEqual(result[5], response['background_prompt'])
         self.assertLess(refiner._word_count(result[0]), 40)
+
+    def test_moss_profile_does_not_receive_legacy_or_anima_instructions(self):
+        for prompt in (
+            refiner._build_generation_prompt("moss_image", SOURCE, ANCHOR, 430),
+            refiner._build_repair_prompt("bad", "moss_image"),
+            refiner._build_minimal_retry_prompt("moss_image", SOURCE, ANCHOR, 430),
+            refiner._prompt_system_instructions("creative", "moss_image"),
+        ):
+            for name in ("Krea", "Anima", "Pony", "Z-Image", "180 to 260"):
+                self.assertNotIn(name, prompt)
+
+    def test_subject_count_conflict_gives_ollama_the_actual_repair_reason(self):
+        source = "One elegant adult woman stands in a snowy forest."
+        bad = values(foreground_prompt="Two women stand in a snowy forest.")
+        good = values(foreground_prompt=source)
+        with mock.patch.object(refiner, "_request_ollama", side_effect=[json.dumps(bad), json.dumps(good)]) as request:
+            result = refiner.OnekoOllamaPromptRefiner().refine(**refine_kwargs(word_salad=source))
+        self.assertIn("Subject count changed", request.call_args_list[1].args[2])
+        self.assertIn(source, result[0])
+        self.assertIn("stage=repair", result[2])
+
+    def test_regional_fallback_does_not_repeat_existing_subject_details(self):
+        source = "A woman wears a pink coat in a snowy forest."
+        output = refiner._spatial_fallback_text("moss_image", left="woman in a pink coat", existing_text=source)
+        self.assertIn("same woman", output)
+        self.assertIn("left", output)
+        self.assertNotIn("pink coat", output)
+        added = refiner._spatial_fallback_text("moss_image", left="woman in a pink coat holding a lantern", existing_text=source)
+        self.assertIn("lantern", added)
+
+    def test_counts_only_reject_clear_contradictions(self):
+        for source, output in (
+            ("1girl, solo", "Two women pose."),
+            ("Eine einzige Frau", "2girls"),
+            ("Two people at the station", "One person at the station"),
+            ("Zwei Männer", "3boys"),
+        ):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "Subject count changed"):
+                refiner._validate_subject_counts(output, source)
+        for source, output in (
+            ("One woman", 'One woman holds a sign reading "Two Women".'),
+            ("Two women", "One woman on each side."),
+            ("Two people", "One woman stands left and the other stands right."),
+            ("One man and one woman", "Two people"),
+            ("A woman with her child.", "Two people"),
+            ("One person with her child.", "Two people"),
+            ("Two women with their children.", "Four people"),
+            ("Two women", "One woman on the left. One woman on the right."),
+            ("No two women", "One woman at the station."),
+        ):
+            with self.subTest(output=output):
+                refiner._validate_subject_counts(output, source)
+
+    def test_full_body_introduction_is_not_repeated_across_caption_sockets(self):
+        response = values(
+            base_prompt="A fashion photograph featuring a single adult woman captured in a full-body composition.",
+            foreground_prompt="A single adult woman with fair hair poses in a coat.",
+            background_prompt="Snow falls.",
+        )
+        positive, _, _, base, foreground, background = self.postprocess(response, "One adult woman.", "")
+        self.assertEqual(base, "A fashion photograph captured in a full-body composition.")
+        self.assertEqual(positive, "\n\n".join((base, foreground, background)))
+        self.assertEqual(positive.count("woman"), 1)
+        anchor = "A fashion photograph featuring a single adult woman"
+        anchored = self.postprocess(response, "A coat.", anchor)
+        self.assertTrue(anchored[3].startswith(anchor))
 
     def test_long_valid_content_is_not_cut_at_krea2_word_limits(self):
         foreground = ' '.join(f'On shelf {index}, three blue glass bottles reflect soft daylight.' for index in range(1, 42))
@@ -151,6 +217,12 @@ class MossPromptProfileTests(unittest.TestCase):
         self.assertEqual(result[3], anchor)
         self.assertEqual(result[0].casefold().count('soft watercolor illustration with restrained warm colors'), 1)
         self.assertIn(anchor, result[0])
+
+    def test_partial_style_echo_does_not_duplicate_the_opening(self):
+        response = values(base_prompt="Winter fashion photography, full shot, eye-level perspective.")
+        result = self.postprocess(response, anchor="Winter fashion photography.")
+        self.assertEqual(result[3], "Winter fashion photography. Full shot, eye-level perspective.")
+        self.assertEqual(result[0].count("Winter fashion photography"), 1)
 
     def test_negative_is_optional_and_nonempty_negative_remains_available(self):
         empty = self.postprocess(values(negative=''))
@@ -365,6 +437,157 @@ class MossPromptProfileTests(unittest.TestCase):
         self.assertEqual(len(hashes), 3)
         old = refiner.OnekoOllamaPromptRefiner.IS_CHANGED(**refine_kwargs(target_profile='krea2'))
         self.assertNotIn(old, hashes)
+
+
+class MossOutputFormatTests(unittest.TestCase):
+    def setUp(self):
+        language = mock.patch.object(refiner, "_prepare_language_inputs", side_effect=passthrough_language)
+        language.start()
+        self.addCleanup(language.stop)
+        self.caption = values(
+            base_prompt="A watercolor illustration.",
+            foreground_prompt='One woman holds a sign reading "Café, OPEN".',
+            background_prompt="Pine trees fill the background.",
+        )
+        self.source = self.caption["foreground_prompt"]
+        self.tags = {key: [] for key in refiner.TAG_SCHEMA["required"]}
+        self.tags["general"] = ["1girl", "solo", 'sign reading "Café, OPEN"', "pine trees"]
+        self.layout = {"items": [
+            {"label": "person", "caption": "A woman.", "text": "", "bbox": [176, 224, 800, 864]},
+            {"label": "text", "caption": "Her sign.", "text": "Café, OPEN", "bbox": [320, 340, 590, 490]},
+        ]}
+
+    def generate(self, fmt, replies=(), *, expected_foreground=None, **kwargs):
+        options = refine_kwargs(word_salad=self.source, style_anchor="", moss_format=fmt)
+        options.update(kwargs)
+        with mock.patch.object(refiner, "_request_ollama", side_effect=[
+            json.dumps(reply, ensure_ascii=False) for reply in [self.caption, *replies]
+        ]) as request, mock.patch.object(refiner, "_unload_after_run") as release:
+            result = refiner.OnekoOllamaPromptRefiner().refine(**options)
+        release.assert_called_once()
+        self.assertEqual(len(result), 8)
+        self.assertEqual(result[4], self.source if expected_foreground is None else expected_foreground)
+        return result, request
+
+    def test_caption_needs_no_extra_pass_and_guide_is_opt_in(self):
+        result, calls = self.generate("caption")
+        self.assertEqual(calls.call_count, 1)
+        self.assertEqual(result[1], "")
+        guide = "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"
+        self.assertEqual(self.generate("caption", moss_negative="guide")[0][1], guide)
+        self.caption["negative"] = 'Watermark, extra limbs, "STOP, HERE"'
+        self.assertEqual(self.generate("caption", moss_negative="guide")[0][1], guide + ', extra limbs, "STOP, HERE"')
+
+    def test_tags_follow_guide_order_with_source_artist_year_and_no_duplicates(self):
+        self.tags.update(quality=["best quality"], meta=["highres"], character=["mira"],
+                         series=["winter tales"], artist=["sample artist", "@invented"])
+        self.tags["general"].extend(["year 2025", "score_7", "HIGHRES", "score_9"])
+        result, calls = self.generate("tags", [self.tags], word_salad=self.source + " Mira, Winter Tales, @sample_artist, year 2025, score_7")
+        self.assertEqual(result[0], 'best quality, score_7, highres, year 2025, mira, winter tales, @sample artist, 1girl, solo, sign reading "Café, OPEN", pine trees')
+        self.assertIs(calls.call_args.kwargs["output_schema"], refiner.TAG_SCHEMA)
+        self.assertFalse(calls.call_args.kwargs["reasoning"])
+        self.assertIn("moss_format=tags", result[2])
+
+    def test_comma_separated_general_field_keeps_quoted_commas_and_spacing(self):
+        self.tags["general"] = '1girl, solo, sign reading "Café, OPEN", pine trees, highres, solo'
+        result, calls = self.generate("tags", [self.tags])
+        self.assertEqual(result[0], 'highres, 1girl, solo, sign reading "Café, OPEN", pine trees')
+        self.assertEqual(calls.call_args.kwargs["output_schema"]["properties"]["general"]["type"], "string")
+
+    def test_long_spatial_phrase_in_otherwise_valid_tag_sequence_is_preserved(self):
+        phrase = "two red foxes sitting next to each other on a low stone wall"
+        self.source = 'Two red foxes sit together on a low stone wall beside a sign reading "Grüße, Welt!".'
+        self.caption["foreground_prompt"] = self.source
+        self.tags["general"] = f'watercolor, {phrase}, sign reading "Grüße, Welt!", soft shadows'
+        result, calls = self.generate("tags", [self.tags])
+        self.assertIn(phrase, result[0])
+        self.assertEqual(calls.call_count, 2)
+
+    def test_incomplete_or_corrupted_tags_are_repaired(self):
+        for bad in ({}, dict(self.tags, general=["2girls", 'sign reading "Café, OPEN"']),
+                    dict(self.tags, general=["1girl"]), dict(self.tags, general=[""]),
+                    dict(self.tags, general=["1girl, solo"]),
+                    dict(self.tags, general=[self.source + " The sky is bright over the trees."])):
+            with self.subTest(bad=bad):
+                result, calls = self.generate("tags", [bad, self.tags])
+                self.assertIn('sign reading "Café, OPEN"', result[0])
+                self.assertEqual([call.args[3] for call in calls.call_args_list], [31, 35, 36])
+
+    def test_tags_recover_lost_placement_without_inventing_a_character(self):
+        self.caption["background_prompt"] = "Pine trees fill the left side."
+        good = dict(self.tags, character=["adult woman"], general=[*self.tags["general"], "trees on the left"])
+        result, calls = self.generate("tags", [self.tags, good])
+        self.assertIn("Missing placement", calls.call_args.args[2])
+        self.assertIn("trees on the left", result[0])
+        self.assertNotIn("adult woman", result[0])
+
+    def test_repeated_regional_tag_headings_do_not_duplicate_the_woman_or_sign(self):
+        self.tags["general"] = [
+            "single adult woman on the left", 'sign reading "Café, OPEN" on the right',
+            "left: adult woman on the left", 'right: sign reading "Café, OPEN"', "top: snow",
+        ]
+        result, _ = self.generate("tags", [self.tags])
+        self.assertEqual(result[0], 'single adult woman on the left, sign reading "Café, OPEN" on the right, snow on the top')
+
+    def test_layout_keeps_checked_caption_and_converts_top_left_pixels(self):
+        result, calls = self.generate("layout_json", [self.layout])
+        parsed = json.loads(result[0])
+        self.assertEqual(parsed["summary"]["caption"], "\n\n".join(result[3:6]))
+        self.assertEqual(parsed["items"][0]["bbox"], [-288, -592, 352, 32])
+        self.assertEqual(parsed["items"][1]["text"], "Café, OPEN")
+        self.assertEqual(parsed["bbox_format"], "yxyx")
+        self.assertEqual(parsed["bbox_coord_space"], "abs_centralized")
+        self.assertIs(calls.call_args.kwargs["output_schema"], refiner.LAYOUT_SCHEMA)
+        self.assertIn("1536 x 1024", calls.call_args.args[2])
+
+    def test_layout_pass_receives_canvas_frame_and_obeys_direction_socket(self):
+        self.source = "One woman stands wearing a coat."
+        self.caption = values(base_prompt="Full-body photo.", foreground_prompt=self.source,
+                              background_prompt="A winter forest.")
+        layout = {"items": [{"label": "person", "caption": "A woman.", "text": "",
+                             "bbox": [210, 230, 1200, 980]}]}
+        expected = (self.source + " Her entire figure occupies about four fifths of the image height. "
+                    "Open space surrounds her head, and a broad stretch of ground fills the foreground below both feet.")
+        result, calls = self.generate("layout_json", [layout], word_salad="Full-body photo.", left=self.source,
+                                      expected_foreground=expected)
+        person = json.loads(result[0])["items"][0]
+        self.assertLess(person["bbox"][3], 0)
+        self.assertIn("full_body_person_bbox", calls.call_args.args[2])
+        self.assertIn("full-body box adjusted", result[2])
+        self.assertEqual(person["caption"], expected)
+
+    def test_layout_bad_dimensions_fail_before_ollama(self):
+        with mock.patch.object(refiner, "_request_ollama") as request:
+            with self.assertRaisesRegex(ValueError, "multiples of 16"):
+                refiner.OnekoOllamaPromptRefiner().refine(**refine_kwargs(moss_format="layout_json", moss_height=510))
+        request.assert_not_called()
+
+    def test_layout_repairs_duplicate_people_before_returning_json(self):
+        duplicate = dict(self.layout["items"][0], bbox=[820, 224, 1410, 864])
+        extra = {"items": [*self.layout["items"], duplicate]}
+        result, calls = self.generate("layout_json", [extra, self.layout])
+        self.assertEqual(len(json.loads(result[0])["items"]), 2)
+        self.assertIn("Subject count changed", calls.call_args.args[2])
+
+    def test_layout_second_failure_returns_caption_or_raises_in_strict(self):
+        for mode in ("continue", "adaptive"):
+            result, calls = self.generate("layout_json", [{}, {}], fallback_mode=mode)
+            self.assertEqual(result[0], "\n\n".join(result[3:6]))
+            self.assertIn("moss_format=caption fallback", result[2])
+            self.assertEqual(calls.call_count, 3)
+        with self.assertRaisesRegex(RuntimeError, "layout_json failed"):
+            self.generate("layout_json", [{}, {}], fallback_mode="strict")
+
+    def test_cache_ignores_irrelevant_controls(self):
+        change = refiner.OnekoOllamaPromptRefiner.IS_CHANGED
+        caption = change(**refine_kwargs())
+        self.assertNotEqual(caption, change(**refine_kwargs(moss_negative="guide")))
+        self.assertEqual(caption, change(**refine_kwargs(moss_width=1024)))
+        self.assertNotEqual(caption, change(**refine_kwargs(moss_format="tags")))
+        self.assertNotEqual(change(**refine_kwargs(moss_format="layout_json")),
+                            change(**refine_kwargs(moss_format="layout_json", moss_width=1024)))
+        self.assertEqual(change(**refine_kwargs(target_profile="anima")),
+                         change(**refine_kwargs(target_profile="anima", moss_format="layout_json", moss_negative="guide")))
 
 
 class MossPromptLanguageTests(unittest.TestCase):

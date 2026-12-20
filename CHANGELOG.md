@@ -2,6 +2,26 @@
 
 ## Noch nicht veröffentlicht
 
+## 0.4.0 — 2026-12-20
+
+Die Sammlung umfasst **49 öffentliche Nodes**. Nach dem Update ComfyUI neu starten und die Browserseite neu laden. [Hinweise für bestehende Workflows](docs/MIGRATION.md)
+
+- **Ollama Reference Prompt** verarbeitet Text und Referenzbilder mit wählbarer Rolle und Position. Die Node liefert einen fertigen Prompt, sechs Eingaben für den Prompt Refiner oder beides. [Beispiel mit verbundenen Nodes](examples/oneko_ollama_reference_refiner.json)
+
+- **Ollama-Modellwechsel** wartet auf die Bestätigung, dass das Modell entladen wurde, bevor der Workflow fortgesetzt wird.
+
+- **MOSS-Tags für Ganzkörperaufnahmen** geben mehr Platz über dem Kopf und unter den Füßen vor. Bei ausdrücklich gewünschter Kameranähe bleibt die Distanzangabe aus. Im Pink-Winter-Vergleich stieg der kleinste sichtbare Abstand zum Bildrand über drei Seeds von rund 5 auf 30 Pixel. [Prüfprotokoll](docs/VALIDIERUNG.md)
+
+- **MOSS-Ganzkörperaufnahmen** berücksichtigen bei einer stehenden Person den Freiraum über dem Kopf und unter beiden Füßen. Die angegebene Stiefelhöhe bleibt in Beschreibung, Tags und JSON-Layout erhalten. Für das Layout gibt es eine kleinere Personenbox mit mehr Platz am unteren Bildrand. [Beispiel](examples/README.md#moss-ollama-prompt-refiner)
+
+- **Anima-Ganzkörperaufnahmen** berücksichtigen jetzt die Füße im Bild und die angegebene Schafthöhe der Stiefel. Beim erneuten Pink-Winter-Test mit AnimaBreeze blieben beide Stiefel bei allen drei Seeds innerhalb des Bildes. [Prüfprotokoll](docs/VALIDIERUNG.md)
+
+- **Anima in Ollama Prompt Refiner und Reference Prompt** prüft die Personenzahl in Tagzeile und Beschreibung getrennt. Die Nodes bereinigen doppelte Qualitätsangaben, prüfen wichtige Kleidungsdetails und berücksichtigen bei gewünschten Ganzkörperaufnahmen den Platz über dem Kopf und unter den Füßen. Der Refiner kann vollständige Absätze aus der Vorlage wiederherstellen. [Beispiele](examples/README.md#anima-mit-ollama)
+
+- **MOSS-Einzelmotive** behalten eine eindeutige Personenzahl in den Tags. Refiner und Reference Prompt kürzen erkennbare doppelte Einleitungen. Für stehende Ganzfiguren plant der Refiner eine hohe Personenbox mit Platz für Kopf und Füße und ordnet getragene Kleidung der Person zu. [Beispiel mit Ganzfigur](examples/README.md#moss-ollama-prompt-refiner)
+
+- **Ollama Prompt Refiner und Reference Prompt** prüfen erkannte Personenzahlen sowie MOSS-Bildschrift. Bei MOSS stehen Bildmedium und Komposition am Anfang. Der Refiner bietet zusätzlich sortierte Tags, ein experimentelles JSON-Layout und den optionalen Negativprompt aus dem MOSS-Guide. Anima übernimmt explizite Künstler- und Score-Tags und verzichtet auf automatische Pony-Scores. [Anleitung](examples/README.md#moss-ollama-prompt-refiner)
+
 - **Diffusion Model + CLIP + VAE Cycler:** Ein aktiver Modellfilter begrenzt jetzt auch die Auswahlliste und die Auftragsübergabe. Fehlende Modelle werden nur durch passende Treffer ersetzt; ohne Treffer oder bei ungültigem Regex stoppt der Auftrag mit einer Meldung. `fixed`, verbundene Modelleingänge und gespeicherte Widgetpositionen bleiben erhalten.
 
 - **HiResFix Tiled:** optionale Wavelet-Farbkorrektur nach dem Zusammensetzen aller Tiles. `color_correction=wavelet` übernimmt grobe Farben und Helligkeit vom ursprünglichen Eingabebild; `color_strength` regelt die Mischung. Vorgabe `none` erhält bestehende Workflows. Verwendet Cores Transfer Color aus ComfyUI 0.47.0; Beispiel 04 zeigt die aktivierte Option.

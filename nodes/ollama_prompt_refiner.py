@@ -5,6 +5,14 @@ import time
 import urllib.error
 import urllib.request
 
+from .anima_details import clarify_boot_height, frame_full_body, full_body_tags, missing_details
+from .anima_prose import split_source_prose
+from .anima_tags import clean_generated_tags, validate_anima_counts
+from .moss_caption import deduplicate_caption, refine_figure
+from .moss_layout import LAYOUT_SCHEMA, compile_layout, full_body_frame, layout_instructions
+from .moss_subject import MOSS_QUOTED_PATTERN, has_uncounted_people, person_counts as _person_counts
+from .moss_tags import TAG_INSTRUCTIONS, TAG_SCHEMA, compile_tags, guide_negative
+
 try:
     from aiohttp import web
     from server import PromptServer
@@ -28,6 +36,8 @@ PIPELINE_MODES = ("single", "plan_compile", "plan_compile_review")
 DEFAULT_PIPELINE_MODE = "single"
 PROMPT_MODES = ("strict", "creative")
 DEFAULT_PROMPT_MODE = "strict"
+MOSS_FORMATS = ("caption", "tags", "layout_json")
+MOSS_NEGATIVES = ("optional", "guide")
 CREATIVE_MIN_TEMPERATURE = 0.8
 CREATIVE_MIN_TOP_P = 0.95
 NATURAL_FALLBACK_PROFILES = frozenset(("anima", "krea2", "z_image", "wan2_2_video", "moss_image"))
@@ -215,7 +225,7 @@ Return valid JSON only, with every requested key present."""
 LANGUAGE_SYSTEM_INSTRUCTIONS = """You are a conservative language normalizer for image and video prompt source text.
 Translate every German or other non-English natural-language phrase in every supplied field into faithful English without curating, expanding, beautifying, censoring, or adding visual ideas.
 Copy already-English wording unchanged. Preserve singular or plural quantity, gender, negation, actions, and spatial relationships exactly.
-Preserve proper names, quoted visible text, prompt weights, LoRA and embedding tokens, and technical tags such as score_*, rating_*, source_*, and style_cluster_* exactly.
+Preserve proper names, quoted visible text, prompt weights, LoRA and embedding tokens, @artist_handles, year tags and technical tags such as score_*, rating_*, source_*, and style_cluster_* exactly.
 Keep empty fields empty, never move content between fields, and process word_salad, left, right, top, and bottom independently.
 Return valid JSON only with exactly the five requested string fields."""
 
@@ -287,20 +297,10 @@ NEGATIVE_BASELINES = {
     "anima": (
         "worst quality",
         "low quality",
-        "score_1",
-        "score_2",
-        "score_3",
         "artist name",
-        "bad anatomy",
-        "bad hands",
-        "malformed fingers",
-        "extra fingers",
-        "missing fingers",
-        "text",
-        "watermark",
-        "logo",
         "blurry",
         "jpeg artifacts",
+        "chromatic aberration",
     ),
     "wan2_2_video": (
         "worst quality",
@@ -815,6 +815,10 @@ def _is_reka_flash_model(model):
 
 
 def _generation_request_settings(model, target_profile):
+    # Native thinking bypasses Ollama's JSON grammar and can exhaust the request
+    # budget before the caption arrives. Keep the separate raw Reka contract.
+    if _normalize_target_profile(target_profile) in ("moss_image", "anima") and not _is_reka_flash_model(model):
+        return {"reasoning": False, "num_predict": 1400}
     schema_first = (
         _is_reka_flash_model(model)
         and _normalize_target_profile(target_profile) in REKA_FLASH_SCHEMA_FIRST_PROFILES
@@ -925,11 +929,20 @@ def _request_ollama(
         "stream": False,
         "options": options,
     }
-    if has_thinking_capability:
-        payload["think"] = bool(reasoning)
     if not uses_reasoning:
         payload["format"] = output_schema
-    if not is_reka:
+    if not reasoning and has_thinking_capability and model_name.casefold() == "qwen3-vl:4b":
+        # This Ollama build reports think=false support but spends the entire JSON
+        # budget on thinking. Close the empty thinking turn in the text template.
+        payload["raw"] = True
+        payload["prompt"] = (
+            f"<|im_start|>system\n{str(system_instructions).strip()}<|im_end|>\n"
+            f"<|im_start|>user\n{prompt}<|im_end|>\n"
+            "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+        )
+    elif not is_reka:
+        if has_thinking_capability:
+            payload["think"] = bool(reasoning)
         payload["system"] = str(system_instructions)
 
     data = json.dumps(payload).encode("utf-8")
@@ -1006,7 +1019,7 @@ def _validate_result(data):
 
 
 TRANSLATION_PROTECTED_PATTERN = re.compile(
-    r'<[^>\r\n]+>|"[^"\r\n]*"|'
+    r'<[^>\r\n]+>|"[^"\r\n]*"|(?<!\w)@[\w-]+|\byear[ _]\d{4}\b|'
     r"\([^()\r\n]+:-?\d+(?:\.\d+)?\)|\[[^\[\]\r\n]+:-?\d+(?:\.\d+)?\]|"
     r"\b(?:embedding|lora):[^\s,;|]+|\b(?:score|rating|source|style_cluster)_[\w.+:-]+\b",
     re.IGNORECASE,
@@ -1385,7 +1398,8 @@ def _prompt_mode_sampling(prompt_mode, temperature, top_p):
 MOSS_SYSTEM_INSTRUCTIONS = """You are a precise image-caption editor for MOSS-Image.
 Return only valid JSON with exactly these string keys: base_prompt, foreground_prompt, background_prompt, negative, report.
 Preserve the user's subjects, exact counts, spatial relationships, actions, exclusions, medium, style, and fixed requirements.
-Use natural English descriptive prose, with the main subject first. Keep requested visible lettering verbatim in its original language, including punctuation, capitalization, and line breaks.
+Write complete English sentences. Open with medium and framing, introduce each main subject once, then describe its surroundings and light. Keep requested visible lettering verbatim in its original language, including punctuation, capitalization, and line breaks.
+Keep the camera description in base_prompt. Introduce the person in foreground_prompt only. Use pronouns for subsequent actions and keep the outfit together.
 A quoted style instruction or reference is not automatically visible text. Do not add signs or lettering that the user did not request.
 Use only the detail needed for this scene. Do not pad to a word count or insert generic quality-tag chains.
 The negative content is optional; always include the negative key, with an empty string when nothing is excluded. If nonempty, use concise relevant exclusions; never forbid lettering or other content explicitly requested in the positive scene.
@@ -1393,8 +1407,17 @@ Do not add explicit acts. Keep any adult source wording neutral and descriptive.
 Report one short sentence about the resulting prompt. Do not explain outside JSON."""
 
 
+ANIMA_SYSTEM_INSTRUCTIONS = """You edit prompts for Anima illustrations. Return only JSON with exactly these string keys: base_prompt, foreground_prompt, background_prompt, negative, report.
+Use a compact tag line and clear English sentences. Preserve the subject count, identity, style, placement and action. Bind each subject's appearance to its name or position. Never invent artists, safety labels, scores, people or extra views.
+Keep requested clothing, footwear, accessories, materials, colors and camera angle. Match counts across tags and prose. Give a requested full figure room above the head and below the feet.
+Keep adult wording neutral and descriptive. Do not add explicit acts. Report the retained idea in one sentence."""
+
+
 def _prompt_system_instructions(prompt_mode, target_profile=DEFAULT_TARGET_PROFILE):
-    instructions = MOSS_SYSTEM_INSTRUCTIONS if _normalize_target_profile(target_profile) == "moss_image" else SYSTEM_INSTRUCTIONS
+    instructions = {
+        "moss_image": MOSS_SYSTEM_INSTRUCTIONS,
+        "anima": ANIMA_SYSTEM_INSTRUCTIONS,
+    }.get(_normalize_target_profile(target_profile), SYSTEM_INSTRUCTIONS)
     return instructions + "\n\n" + _prompt_mode_instructions(prompt_mode)
 
 
@@ -1444,6 +1467,15 @@ def _spatial_context(target_profile, left="", right="", top="", bottom=""):
     if not lines:
         return ""
 
+    if profile == "moss_image":
+        return (
+            "Spatial composition hints:\n" + "\n".join(lines)
+            + "\nUse natural spacing as creative composition guidance rather than rigid geometry. "
+            "Keep the assigned sides and name each position in the same sentence as its subject. "
+            "Use one continuous frame. If a placement describes an existing subject, place that same "
+            "subject there once. Preserve intentionally distinct people and objects."
+        )
+
     pony_note = (
         "\nFor Pony v7, use these hints only in the natural caption sections, not as control or Danbooru tags."
         if profile == "pony_v7"
@@ -1452,10 +1484,10 @@ def _spatial_context(target_profile, left="", right="", top="", bottom=""):
     anima_note = (
         "\nFor Anima, all placements belong to one continuous full-frame image with one camera view, "
         "one perspective, and consistent lighting. Never turn the placements into panels, a split screen, "
-        "a diptych, a triptych, a collage, or separate close-up and full-body views. Describe the main figure "
-        "exactly once. If several inputs repeat the same character or its attributes, merge them into that one "
-        "figure and arrange the surrounding objects or scenery around it. Preserve one identity, outfit, body "
-        "scale, pose, and silhouette across the whole composition."
+        "a diptych, a triptych, a collage, or separate close-up and full-body views. For a single character: "
+        "Describe the main figure exactly once. Merge repeated descriptions of the same character. Preserve "
+        "one identity, outfit, body scale, pose, and silhouette per character. Keep distinct requested subjects "
+        "separate and bind each one's appearance and action to its position. Do not invent people in scenery."
         if profile == "anima"
         else ""
     )
@@ -1552,6 +1584,9 @@ def _spatial_fallback_text(
         "top": "The same main figure occupies the upper area of the single continuous composition",
         "bottom": "The same main figure occupies the lower area of the single continuous composition",
     }
+    single_placement = profile in ("anima", "moss_image") and sum(
+        bool(ANIMA_SPATIAL_SUBJECT_PATTERN.search(detail)) for detail in values.values()
+    ) == 1
     sentences = []
     for key in SPATIAL_INPUT_KEYS:
         if not values[key]:
@@ -1566,13 +1601,21 @@ def _spatial_fallback_text(
         if not detail:
             continue
         if (
-            profile == "anima"
+            single_placement
             and existing_text
             and ANIMA_SPATIAL_SUBJECT_PATTERN.search(detail)
             and _spatial_content_is_present(detail, existing_text)
         ):
-            sentences.append(f"{anima_subject_positions[key]}.")
-            continue
+            if profile == "anima":
+                sentences.append(f"{anima_subject_positions[key]}.")
+                continue
+            # A second full description can make MOSS render the same figure twice.
+            # Shorten only if all details (including any lettering) are already present.
+            subject = ANIMA_SPATIAL_SUBJECT_PATTERN.search(detail).group().lower()
+            if (set(_spatial_content_tokens(detail)) <= set(_spatial_content_tokens(existing_text))
+                    and all(literal in existing_text for literal in _moss_visible_literals(detail))):
+                sentences.append(f"The same {subject} is on the {key} side of the frame.")
+                continue
         sentences.append(f"{prefixes[key]}, {detail}.")
     return " ".join(sentences)
 
@@ -1749,7 +1792,15 @@ def _negative_prompt_is_unusable(value):
 
 
 def _with_negative_baseline(target_profile, value):
-    baseline_terms = NEGATIVE_BASELINES.get(_normalize_target_profile(target_profile))
+    profile = _normalize_target_profile(target_profile)
+    if profile == "anima":
+        # Aesthetic discourages scores in either prompt. Artist handles and ratings
+        # are positive controls, never defaults for the negative prompt.
+        value = ", ".join(
+            tag for tag in _anima_tags(value)
+            if not _anima_is_control(tag)
+        )
+    baseline_terms = NEGATIVE_BASELINES.get(profile)
     if not baseline_terms:
         return value
 
@@ -1772,8 +1823,12 @@ def _strip_commas_for_profile(target_profile, value):
 
 
 ANIMA_SAFETY_TAGS = ("safe", "sensitive", "nsfw", "explicit", "guro")
-ANIMA_QUALITY_TAGS = ("masterpiece", "best quality", "score_9", "score_8_up", "score_7_up")
-ANIMA_BASE_STYLE_TAGS = ("anime illustration", "digital art", "clean linework")
+ANIMA_QUALITY_TAGS = ("masterpiece", "best quality")
+ANIMA_CONTROL_PATTERN = re.compile(
+    r"(?<!\w)(?:score[ _]\d+(?:[ _]up)?|year[ _]\d{4}|" + "|".join(ANIMA_SAFETY_TAGS) + r")\b"
+    r"|(?<!\w)@[\w.-]+",
+    re.IGNORECASE,
+)
 ANIMA_FALLBACK_META_TERMS = {
     "anime",
     "anime_illustration",
@@ -1792,22 +1847,61 @@ ANIMA_FALLBACK_META_TERMS = {
     "nsfw",
     "quality",
     "safe",
-    "score_7_up",
-    "score_8_up",
-    "score_9",
     "sensitive",
     "year",
 }
 
 
-def _anima_safety_tags(*values):
-    source = " ".join(str(value) for value in values)
-    normalized = re.sub(r"[_-]+", " ", source.lower())
-    found = []
-    for tag in ANIMA_SAFETY_TAGS:
-        if re.search(rf"\b{re.escape(tag)}\b", normalized):
-            found.append(tag)
-    return found
+def _anima_is_control(tag):
+    return bool(ANIMA_CONTROL_PATTERN.search(tag))
+
+
+def _anima_mask_literals(value):
+    """Keep quoted lettering opaque to tag parsing and underscore cleanup."""
+    literals = {}
+
+    def mask(match):
+        key = f"\ue000{len(literals)}\ue001"
+        literals[key] = match.group()
+        return key
+
+    def restore(text):
+        return re.sub(r"\ue000\d+\ue001", lambda match: literals.get(match.group(), match.group()), text)
+
+    return MOSS_QUOTED_PATTERN.sub(mask, str(value)), restore
+
+
+def _anima_source_parts(value):
+    """Keep control tags out of scene candidates and local subject descriptions."""
+    controls, scene = [], []
+    masked, restore = _anima_mask_literals(value)
+    sections = re.split(r"[,;|\n]+", masked)
+    for section in sections:
+        section = section.strip()
+        # A comma-delimited artist tag can contain spaces. Inside a sentence
+        # only the handle itself is unambiguous (e.g. @artist_name).
+        if (
+            len(sections) > 1
+            and re.fullmatch(r"@[\w.-]+(?:\s+[\w.-]+){0,3}", section)
+            and not _anima_is_control(section[1:])
+        ):
+            controls.append(section)
+            continue
+        def extract(match):
+            tag = match.group()
+            # "a bank safe" or "sensitive eyes" are ordinary descriptions.
+            if tag.lower() in ("safe", "sensitive", "explicit") and tag != section:
+                context = section[:match.start()] + " " + section[match.end():]
+                if not _anima_is_control(context) and not re.search(r"\b\d+(?:girls?|boys?|others?)\b", context, re.I):
+                    return tag
+            controls.append(tag)
+            return " "
+
+        clean = ANIMA_CONTROL_PATTERN.sub(extract, section).strip()
+        if clean:
+            scene.append(clean)
+    tags = _anima_tags(controls)
+    return sorted(tags, key=lambda tag: tag.startswith("@")), restore(", ".join(scene))
 
 
 def _normalize_anima_tag(value):
@@ -1829,8 +1923,8 @@ def _normalize_anima_tag(value):
     if compact.startswith("source_"):
         compact = compact.removeprefix("source_")
         tag = compact
-    if re.fullmatch(r"score_\d+(?:_up)?", compact):
-        return compact
+    if compact.startswith("score_"):
+        return compact if re.fullmatch(r"score_[1-9]", compact) else ""
     tag = tag.replace("_", " ")
     tag = re.sub(r"\s+", " ", tag).strip()
     if not tag or tag in STOPWORDS:
@@ -1878,33 +1972,6 @@ def _anima_tags(values, limit=32):
     return [tag.strip() for tag in text.split(",") if tag.strip()]
 
 
-def _anima_anchor_style_tags(style_anchor, limit=10):
-    tags = []
-    for raw_tag in re.split(r"[,;|\n]+", str(style_anchor).strip()):
-        cleaned = str(raw_tag)
-        for safety_tag in ANIMA_SAFETY_TAGS:
-            cleaned = re.sub(rf"\b{re.escape(safety_tag)}\b", " ", cleaned, flags=re.IGNORECASE)
-        normalized = _normalize_anima_tag(cleaned)
-        if not normalized or normalized in ANIMA_SAFETY_TAGS:
-            continue
-        if _term_is_background_like(normalized):
-            continue
-        tags.append(normalized)
-    if not tags:
-        for tag in _tokenize_prompt_tags(style_anchor, limit=limit * 3, filter_generated_noise=True):
-            normalized = _normalize_anima_tag(tag)
-            if normalized and normalized not in ANIMA_SAFETY_TAGS and not _term_is_background_like(normalized):
-                tags.append(normalized)
-    return _anima_tags(tags, limit=limit)
-
-
-def _anima_style_anchor_base_tags(style_anchor, limit=24):
-    tags = _anima_tags(style_anchor, limit=limit)
-    if any(tag not in ANIMA_SAFETY_TAGS for tag in tags):
-        return tags
-    return []
-
-
 def _clean_report(report, target_profile, word_salad, style_anchor):
     report = re.sub(r"\s+", " ", str(report).replace(",", " ")).strip()
     if _normalize_target_profile(target_profile) == "moss_image":
@@ -1936,6 +2003,8 @@ def _postprocess_result(
     style_cluster=DEFAULT_STYLE_CLUSTER,
     fallback_mode=DEFAULT_FALLBACK_MODE,
     trace=None,
+    *,
+    placements=(),
 ):
     target_profile = _normalize_target_profile(target_profile)
     mode = _normalize_fallback_mode(fallback_mode)
@@ -1995,6 +2064,14 @@ def _postprocess_result(
         )
         positive = _join_positive_parts(target_profile, base_prompt, foreground_prompt, background_prompt)
     elif target_profile == "anima":
+        # A regional input can introduce a companion outside the global description.
+        subject_source = " ".join(str(part).strip() for part in (word_salad, *placements) if part)
+        try:
+            validate_anima_counts(base_prompt, foreground_prompt, background_prompt, f"{subject_source} {style_anchor}")
+        except ValueError as error:
+            if mode != "continue":
+                raise
+            trace["anima_warning"] = str(error)
         provided = {
             "base_prompt": base_prompt,
             "foreground_prompt": foreground_prompt,
@@ -2007,6 +2084,7 @@ def _postprocess_result(
             provided if any(provided.values()) else None,
             mode,
             trace,
+            subject_source=subject_source,
         )
         positive = _join_positive_parts(target_profile, base_prompt, foreground_prompt, background_prompt)
     elif target_profile == "krea2":
@@ -2029,7 +2107,7 @@ def _postprocess_result(
                     "background_prompt": background_prompt}
         base_prompt, foreground_prompt, background_prompt = _moss_prompt_parts(
             positive if not any(provided.values()) else "", word_salad, style_anchor,
-            provided, mode, trace,
+            provided, mode, trace, placements=placements,
         )
         positive = _join_positive_parts(target_profile, base_prompt, foreground_prompt, background_prompt)
     elif target_profile == "wan2_2_video":
@@ -2061,6 +2139,15 @@ def _postprocess_result(
     positive = _strip_commas_for_profile(target_profile, positive)
     negative = _strip_commas_for_profile(target_profile, negative)
     report = _clean_report(report, target_profile, word_salad, style_anchor)
+    if trace.get("anima_warning"):
+        report += f" Warning: {trace['anima_warning']}"
+    if target_profile in ("moss_image", "anima"):
+        try:
+            _validate_subject_counts(positive, subject_source if target_profile == "anima" else word_salad, style_anchor)
+        except ValueError as error:
+            if mode != "continue":
+                raise
+            report += f" Warning: {error}."
 
     return (positive, negative, report, base_prompt, foreground_prompt, background_prompt)
 
@@ -2300,6 +2387,9 @@ def _candidate_data(target_profile, word_salad, style_anchor):
     if target_profile not in ("pony_v6", "illustrious", "anima", "krea2"):
         return {}
 
+    if target_profile == "anima":
+        fixed_base = _anima_base_prompt_from_provided("", word_salad, style_anchor)
+        _, word_salad = _anima_source_parts(word_salad)
     source_terms = _curated_terms(word_salad, limit=48, filter_low_value=False)
     anchor_tags = _tokenize_prompt_tags(style_anchor, limit=24, filter_generated_noise=True)
 
@@ -2310,15 +2400,7 @@ def _candidate_data(target_profile, word_salad, style_anchor):
         foreground_tags = _pony_v6_foreground_tags_from_terms(source_terms, limit=36)
     else:
         if target_profile == "anima":
-            anchor_base_tags = _anima_style_anchor_base_tags(style_anchor)
-            if anchor_base_tags:
-                fixed_base_tags = list(anchor_base_tags)
-                fixed_base_tags.extend(_anima_safety_tags(word_salad, style_anchor))
-            else:
-                fixed_base_tags = ("masterpiece", "best_quality", "score_9", "score_8_up", "score_7_up", *_anima_safety_tags(word_salad, style_anchor))
-                fixed_base_tags = list(fixed_base_tags)
-                fixed_base_tags.extend(anchor_tags)
-                fixed_base_tags.extend(("anime_illustration", "digital_art", "clean_linework"))
+            fixed_base_tags = fixed_base.split(", ")
         elif target_profile == "krea2":
             fixed_base_tags = list(anchor_tags)
             fixed_base_tags.extend(_style_tags_from_terms(source_terms, limit=12))
@@ -2329,12 +2411,13 @@ def _candidate_data(target_profile, word_salad, style_anchor):
         foreground_tags = _generic_foreground_tags_from_terms(source_terms, limit=36)
 
     background_tags = _pony_v6_background_tags_from_terms(source_terms, limit=30)
-    background_tags.extend(_tag_profile_background_preset_tags(source_terms))
+    if target_profile != "anima":
+        background_tags.extend(_tag_profile_background_preset_tags(source_terms))
     style_tags = _style_tags_from_terms(source_terms, limit=18)
     discarded_noise = _candidate_discarded_noise(word_salad, style_anchor, limit=18)
 
     return {
-        "fixed_base_tags": _dedupe_split_tags(fixed_base_tags),
+        "fixed_base_tags": fixed_base_tags if target_profile == "anima" else _dedupe_split_tags(fixed_base_tags),
         "foreground_candidates": _dedupe_split_tags(foreground_tags),
         "background_candidates": _dedupe_split_tags(background_tags),
         "style_candidates": _dedupe_split_tags(style_tags),
@@ -2346,6 +2429,12 @@ def _build_candidate_context(target_profile, word_salad, style_anchor):
     data = _candidate_data(target_profile, word_salad, style_anchor)
     if not data:
         return ""
+
+    if target_profile == "anima":
+        return f"""Anima caption ingredients:
+fixed_base_tags: {", ".join(data["fixed_base_tags"])}
+Use the source, style anchor and placements as the authority. Keep names capitalized as supplied in the prose.
+Keep @artist, safety, year and score tags on the base line only. Never copy candidate headings."""
 
     return f"""Pre-sorted candidate ingredients:
 fixed_base_tags: {_candidate_tag_text(data["fixed_base_tags"])}
@@ -3112,27 +3201,35 @@ def _is_anima_fallback_meta_term(term):
     return compact in ANIMA_FALLBACK_META_TERMS or clean in ANIMA_FALLBACK_META_TERMS
 
 
-def _anima_base_prompt_from_provided(provided_base, word_salad, style_anchor, style_terms):
-    safety_tags = _anima_safety_tags(word_salad, style_anchor)
-    anchor_base_tags = _anima_style_anchor_base_tags(style_anchor)
-    if anchor_base_tags:
-        base_tags = [*anchor_base_tags, *safety_tags]
-        return _anima_tag_text(base_tags, limit=24, fallback=", ".join(anchor_base_tags))
+def _anima_base_prompt_from_provided(
+    provided_base, word_salad, style_anchor, style_terms=(), *, continue_mode=False, foreground="", subject_source=None
+):
+    controls, _ = _anima_source_parts(word_salad)
+    anchor = _anima_tags(style_anchor, limit=24)
+    # Rebuild controls from the user's input, even if Ollama omitted or invented
+    # them. Keep a supplied style anchor ahead of all additions.
+    if anchor:
+        return _anima_tag_text([*anchor, *controls], limit=len(anchor) + len(controls))
+    generated = [tag for tag in _anima_tags(provided_base, limit=24) if not _anima_is_control(tag)]
+    generated = clean_generated_tags(generated, subject_source or word_salad, foreground)
+    tags = [tag for tag in ANIMA_QUALITY_TAGS if not continue_mode or tag in generated]
+    tags.extend(controls)
+    if generated:
+        tags.extend(tag for tag in generated if tag not in ANIMA_QUALITY_TAGS)
+    elif not continue_mode:
+        tags.extend(_tags_from_terms(style_terms[:3], limit=3))
+    return _anima_tag_text(tags, limit=max(24, len(controls) + 2))
 
-    provided_tags = _anima_tag_text(provided_base, limit=14)
-    base_tags = list(ANIMA_QUALITY_TAGS)
-    base_tags.extend(safety_tags)
-    if provided_tags:
-        base_tags.extend(provided_tags.split(", "))
-    else:
-        base_tags.extend(_anima_anchor_style_tags(style_anchor, limit=5))
-        base_tags.extend(_tags_from_terms(style_terms[:3], limit=3))
-        base_tags.extend(ANIMA_BASE_STYLE_TAGS)
-    return _anima_tag_text(
-        base_tags,
-        limit=14,
-        fallback="masterpiece, best quality, score_9, score_8_up, score_7_up",
-    )
+
+def _anima_source_prose(value):
+    """Keep punctuation and paragraphs intact, excluding any leading control line."""
+    text = str(value).strip()
+    first, separator, rest = text.partition("\n")
+    if separator and not _anima_source_parts(first)[1]:
+        text = rest.lstrip()
+    if _anima_source_parts(text)[0]:
+        return None
+    return split_source_prose(text, ANIMA_FOREGROUND_WORD_RANGE[1], ANIMA_BACKGROUND_WORD_RANGE[1])
 
 
 def _anima_prompt_parts(
@@ -3142,41 +3239,30 @@ def _anima_prompt_parts(
     provided=None,
     fallback_mode=DEFAULT_FALLBACK_MODE,
     trace=None,
+    *,
+    subject_source=None,
 ):
     provided = provided or {}
     trace = trace if trace is not None else {}
     mode = _normalize_fallback_mode(fallback_mode)
+    _, scene_source = _anima_source_parts(word_salad)
+    _, scene_anchor = _anima_source_parts(style_anchor)
     combined_source = " ".join(
         str(part)
         for part in (
-            word_salad,
-            value,
-            provided.get("foreground_prompt", ""),
-            provided.get("background_prompt", ""),
+            scene_source,
+            "" if provided else _clean_natural_prose("anima", value),
+            _clean_natural_prose("anima", provided.get("foreground_prompt", "")),
+            _clean_natural_prose("anima", provided.get("background_prompt", "")),
         )
         if str(part).strip()
     )
-    foreground_terms, background_terms, style_terms, all_terms = _split_pony_v7_terms(
+    _, background_terms, style_terms, all_terms = _split_pony_v7_terms(
         combined_source,
-        style_anchor,
-        value,
+        scene_anchor,
+        "",
     )
     source_terms = _curated_terms(combined_source, limit=48, filter_low_value=False)
-    if mode == "continue":
-        base_prompt = _anima_tag_text(provided.get("base_prompt", ""), limit=24)
-        anchor = str(style_anchor).strip()
-        if anchor and not base_prompt.casefold().startswith(anchor.casefold()):
-            base_prompt = f"{anchor}, {base_prompt}" if base_prompt else anchor
-        trace["base"] = "preserved" if base_prompt else "missing"
-    else:
-        base_prompt = _anima_base_prompt_from_provided(
-            provided.get("base_prompt", ""),
-            word_salad,
-            style_anchor,
-            style_terms,
-        )
-        trace["base"] = "preserved" if provided.get("base_prompt", "") else "rebuilt"
-
     foreground_prompt = _process_natural_section(
         "anima",
         provided.get("foreground_prompt", ""),
@@ -3198,6 +3284,51 @@ def _anima_prompt_parts(
         trace,
     )
 
+    raw_base = provided.get("base_prompt", "")
+
+    def normalized_base():
+        return _anima_base_prompt_from_provided(
+            raw_base, word_salad, style_anchor, style_terms, continue_mode=mode == "continue",
+            foreground=foreground_prompt if mode != "continue" else "", subject_source=subject_source,
+        )
+
+    base_prompt = normalized_base()
+    if mode != "continue":
+        source = subject_source or scene_source
+        foreground_limit = ANIMA_FOREGROUND_WORD_RANGE[1]
+        # Correct an omitted or mismatched shaft height before a short source
+        # would require another model request. Do not assign shoes to a person.
+        original_foreground = foreground_prompt
+        foreground_prompt = clarify_boot_height(source, foreground_prompt, foreground_limit)
+        missing = missing_details(scene_source, f"{base_prompt}\n{foreground_prompt}\n{background_prompt}")
+        rebuilt = "rebuilt" in (trace["foreground"], trace["background"])
+        if missing or rebuilt or foreground_prompt == background_prompt:
+            # Keep complete sentences and their subject bindings. Copying an isolated
+            # garment into model prose can attach it to the wrong character.
+            original = _anima_source_prose(word_salad)
+            if original:
+                original_foreground, background_prompt = original
+                foreground_prompt = clarify_boot_height(source, original_foreground, foreground_limit)
+                trace["foreground"] = trace["background"] = "source restored"
+                style_terms = ()
+                base_prompt = normalized_base()
+            elif missing and provided and not rebuilt:
+                raise ValueError("Anima caption omitted requested details: " + ", ".join(missing))
+        framed = frame_full_body(source, foreground_prompt, background_prompt, foreground_limit)
+        height_added = foreground_prompt != original_foreground
+        if framed != foreground_prompt:
+            foreground_prompt = framed
+            trace["foreground"] += " + framing"
+        if height_added:
+            trace["foreground"] += " + boot height"
+        if not str(style_anchor or "").strip():
+            base_prompt = full_body_tags(source, base_prompt, foreground_prompt, background_prompt)
+
+    trace["base"] = "preserved" if raw_base else "rebuilt"
+    if mode == "continue":
+        trace["base"] = "preserved" if base_prompt else "missing"
+    elif raw_base and base_prompt != raw_base:
+        trace["base"] = "normalized"
     return base_prompt, foreground_prompt, background_prompt
 
 
@@ -3219,12 +3350,30 @@ def _strip_natural_meta_opening(value):
 
 
 # MOSS uses caption prose. Keep quoted lettering opaque to all local cleanup.
-MOSS_QUOTED_PATTERN = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|“[^”]*”|„[^“]*“', re.DOTALL)
 MOSS_TEXT_CARRIER_PATTERN = re.compile(
     r"\b(?:signs?|labels?|posters?|banners?|billboards?|screens?|pages?|covers?|shirts?|captions?|headlines?|"
     r"titles?|lettering|inscriptions?|texts?|words?|speech bubbles?|logos?|"
     r"schild(?:er)?|aufschrift(?:en)?|schriftzug|schriftzuege|schriftzüge|beschriftung(?:en)?|plakate?|textzeilen?)\b", re.IGNORECASE
 )
+
+
+def _validate_subject_counts(result_text, *sources):
+    """Reject explicit count conflicts. Separate descriptions need not denote a total."""
+    expected = _person_counts(*sources)
+    actual = _person_counts(result_text)
+    if len(expected) != 1 or len(actual) != 1:
+        return
+    category, counts = next(iter(expected.items()))
+    other, observed = next(iter(actual.items()))
+    if len(counts) != 1 or (category != other and "people" not in (category, other)):
+        return
+    # A category count in "one woman with her child" is not a scene total.
+    if other == "people" and any(has_uncounted_people(source) for source in sources):
+        return
+    if counts[0] > 1 and (len(observed) > 1 or re.search(r"\b(?:the other|another|second|each|remaining)\b", result_text, re.I)):
+        return
+    if len(set(observed)) == 1 and observed[0] != counts[0]:
+        raise ValueError(f"Subject count changed: expected {counts[0]} ({category}), got {observed[0]}")
 
 
 def _clean_moss_prose(value):
@@ -3282,17 +3431,22 @@ def _validate_moss_visible_text(result_text, *sources):
 
 
 def _moss_prompt_parts(value, word_salad, style_anchor, provided=None,
-                       fallback_mode=DEFAULT_FALLBACK_MODE, trace=None):
+                       fallback_mode=DEFAULT_FALLBACK_MODE, trace=None, *, placements=()):
     mode = _normalize_fallback_mode(fallback_mode)
     trace = trace if trace is not None else {}
     provided = provided or {}
     anchor = str(style_anchor).strip()
     raw_base = str(provided.get("base_prompt", "")).strip()
-    if anchor and raw_base.startswith(anchor):
-        base = " ".join(part for part in (anchor, _clean_moss_prose(raw_base[len(anchor):])) if part)
-    elif anchor and raw_base.rstrip(" .;,:!?").casefold() == anchor.rstrip(" .;,:!?").casefold():
-        # Restore a whole-anchor echo with changed case/punctuation, without duplicating it.
-        base = anchor
+    stem = anchor.rstrip(" .;,:!?")
+    if stem and re.match(re.escape(stem) + r"(?=$|[\s.;,:!?])", raw_base, re.I):
+        # Ollama often changes the final period of a style anchor to a comma.
+        remainder = raw_base[len(stem):].strip()
+        if anchor != stem or not remainder.strip(".;,:!?"):
+            remainder = remainder.lstrip(" .;,:!?")
+        tail = _clean_moss_prose(remainder)
+        if anchor.endswith((".", "!", "?")):
+            tail = tail[:1].upper() + tail[1:]
+        base = anchor + ("" if tail.startswith((",", ".", ":", ";")) or not tail else " ") + tail
     else:
         base = _clean_moss_prose(raw_base)
     # The fixed anchor is user-owned, including LoRA triggers and control-like visible text.
@@ -3308,6 +3462,20 @@ def _moss_prompt_parts(value, word_salad, style_anchor, provided=None,
     if not foreground and mode == "adaptive":
         foreground = str(word_salad).strip()
         trace["foreground"] = "rebuilt" if foreground else "missing"
+    # Keep the fixed anchor and the three independently usable output sockets intact.
+    original = "\n\n".join((base, foreground, background))
+    revised = deduplicate_caption(original, str(word_salad) + "\n" + anchor)
+    if revised != original and revised.startswith(anchor):
+        sections = revised.split("\n\n")
+        if len(sections) == 3:
+            base, foreground, background = sections
+            trace["foreground"] = "deduplicated"
+    if mode != "continue":
+        source = "\n".join(str(part) for part in (word_salad, anchor, *placements) if part)
+        revised = refine_figure(source, foreground, base + "\n" + background)
+        if revised != foreground:
+            foreground = revised
+            trace["foreground"] += " + figure details"
     joined = _join_positive_parts("moss_image", base, foreground, background)
     try:
         _validate_moss_visible_text(joined, word_salad, style_anchor)
@@ -4034,7 +4202,10 @@ def _clean_natural_prose(target_profile, value):
     if profile == "moss_image":
         return _clean_moss_prose(value)
     if profile == "anima":
-        return _clean_anima_prose(value)
+        masked, restore = _anima_mask_literals(value)
+        # Artist tags have already been reconstructed from user input in base_prompt.
+        masked = re.sub(r"(?i)(?:\s+(?:in the style of|by)\s+)?(?<!\w)@[\w-]+(?:\.[\w-]+)*", "", masked)
+        return restore(_clean_anima_prose(masked))
     if profile in ("krea2", "z_image"):
         return _clean_krea2_prose(value) if profile == "krea2" else _clean_z_image_text(value)
     if profile == "wan2_2_video":
@@ -4044,7 +4215,8 @@ def _clean_natural_prose(target_profile, value):
 
 def _natural_prose_is_usable(target_profile, value):
     text = _clean_natural_prose(target_profile, value)
-    if _word_count(text) < 6 or ANIMA_META_PROSE_PATTERN.search(text):
+    minimum = 3 if target_profile == "anima" and "," not in text else 6
+    if _word_count(text) < minimum or ANIMA_META_PROSE_PATTERN.search(text):
         return False
     if text.count(",") > max(8, _word_count(text) // 4):
         return False
@@ -4109,6 +4281,10 @@ def _process_natural_section(
         return cleaned
     if _natural_prose_is_usable(target_profile, cleaned):
         trace[section] = "preserved"
+        # A recovered Anima description may already have meaningful paragraphs.
+        # Keep them only when normalization would change whitespace alone.
+        if target_profile == "anima" and "\n" in str(value) and str(value).split() == cleaned.split():
+            cleaned = str(value).strip()
         return _trim_natural_prose(cleaned, max_words)
     if mode == "strict":
         reason = "empty" if not cleaned else "not concrete natural prose"
@@ -4242,7 +4418,10 @@ def _needs_pony_v7_structure(prompt):
 
 def _join_positive_parts(target_profile, base_prompt, foreground_prompt, background_prompt):
     profile = _normalize_target_profile(target_profile)
-    if profile in ("z_image", "krea2", "moss_image"):
+    if profile == "moss_image":
+        sections = (str(part).strip() for part in (base_prompt, foreground_prompt, background_prompt))
+        return "\n\n".join(dict.fromkeys(part for part in sections if part))
+    if profile in ("z_image", "krea2"):
         first_paragraph = str(foreground_prompt).strip()
         second_paragraph = " ".join(
             str(part).strip() for part in (background_prompt, base_prompt) if str(part).strip()
@@ -4529,7 +4708,7 @@ def _continue_result(
     foreground_source = merged.get("foreground_prompt") or merged.get("positive") or _continue_raw_candidate(responses)
     used_spatial_key = ""
     if not foreground_source:
-        foreground_source = str(word_salad).strip()
+        foreground_source = _anima_source_parts(word_salad)[1] if profile == "anima" else str(word_salad).strip()
     if not foreground_source:
         for key in SPATIAL_INPUT_KEYS:
             if spatial[key]:
@@ -4543,11 +4722,11 @@ def _continue_result(
     raw_base = merged.get("base_prompt", "")
     anchor = str(style_anchor).strip()
     if profile == "anima":
-        base_prompt = _anima_tag_text(raw_base, limit=24)
+        base_prompt = _anima_base_prompt_from_provided(raw_base, word_salad, anchor, continue_mode=True)
     else:
         base_prompt = _clean_natural_prose(profile, raw_base)
-    if anchor and not base_prompt.casefold().startswith(anchor.casefold()):
-        base_prompt = f"{anchor}, {base_prompt}" if base_prompt else anchor
+        if anchor and not base_prompt.casefold().startswith(anchor.casefold()):
+            base_prompt = f"{anchor}, {base_prompt}" if base_prompt else anchor
 
     foreground_prompt = _clean_natural_prose(profile, foreground_source)
     background_prompt = _clean_natural_prose(profile, merged.get("background_prompt", ""))
@@ -4663,29 +4842,24 @@ def _target_profile_instructions(target_profile, style_cluster):
     if target_profile == "anima":
         return """Target profile: Anima.
 - Anima is an anime, illustration, and artistic image model. It is not a realism profile.
-- Write a natural English image description of about 180 to 260 words in total.
-- Use short, simple sentences, preferably 8 to 18 words each. Avoid long compound sentences.
-- Your text will be used mostly as-is. Do not rely on local cleanup, expansion, or rewriting.
-- base_prompt must be one compact comma-separated tag line.
-- When a style anchor is provided, begin base_prompt exactly with that anchor and do not create a separate masterpiece/score/linework prefix.
-- When no style anchor is provided, begin base_prompt exactly with: masterpiece, best quality, score_9, score_8_up, score_7_up.
-- After the controlled prefix, base_prompt may contain only a few useful safety, medium, lighting, style, and composition tags.
-- Only include safe, sensitive, nsfw, explicit, or guro when one of those safety/content tags appears in the source text or style anchor. Do not add a default safety tag.
-- Use spaces instead of underscores in the base tags, except score tags such as score_9, score_8_up, score_7_up, score_6, score_1.
-- foreground_prompt must contain 5 to 7 short sentences and about 110 to 140 words.
-- Begin foreground_prompt with the main figure. Continue with appearance, face, hair, clothing, materials, pose, action, expression, and important objects held or touched by the figure.
-- background_prompt must contain 4 to 6 short sentences and about 70 to 90 words.
-- Begin background_prompt with nearby objects and the visible setting. Continue with architecture or terrain, light sources, color, atmosphere, and depth.
-- End background_prompt with the figure's emotional expression, body language, and the emotional effect of the whole scene.
+- Write a hybrid prompt: one compact comma-separated base_prompt tag line, then at least two descriptive sentences of natural English across foreground_prompt and background_prompt. Match the level of detail to the scene.
+- With a style anchor, begin base_prompt with that anchor. Otherwise begin with masterpiece, best quality.
+- Use lowercase tags with spaces. Preserve only explicitly supplied year, safety, @artist and score tags. Keep @ before artist names. Only scores from score_1 through score_9 have underscores. Never invent artists, scores, years or safety tags.
+- Keep quality, year and safety tags before artists and general style tags. Put character descriptions in the prose.
+- Use each quality tag once. Keep the requested count and framing in short tags. Never repeat the subject sentence in the tag line. Use solo only for one person.
+- Preserve every requested garment, accessory, shoe, color, material and camera angle. For a standing full-body view leave space above the head and show ground below both feet.
+- Begin foreground_prompt with the subject and exact requested count. Describe shape, materials, colors, position and action as relevant. For landscapes, objects or abstract images do not add a character.
+- For multiple characters, name each one with normal English capitalization and immediately describe that character's appearance, position, clothing and action. Preserve separate identities. Do not guess missing names.
+- Use up to 140 words for foreground_prompt and up to 90 for background_prompt. Describe nearby objects, setting, light, atmosphere and depth. Omit irrelevant details and filler.
 - Preserve source concepts while turning them into coherent visual prose. Do not echo candidate-list names or discarded words as a template.
 - When left, right, top, or bottom placements are supplied, integrate them into one continuous full-frame composition with one camera, perspective, scale, and lighting setup.
-- Describe the main figure exactly once. Merge repeated character details from multiple placements into that same figure instead of creating another portrait, crop, panel, or full-body copy.
+- For each requested character: Describe the main figure exactly once. Merge repeated details of the same subject without collapsing distinct people or objects.
 - Never turn spatial placements into a split screen, diptych, triptych, collage, comic panels, multiple views, or separate shots.
 - Do not write phrases like "built around", "final mood joins", "the scene should feel", or generic template language.
 - Write concrete visual prose, not a Danbooru tag list, keyword chain, instruction, or wish list.
 - Do not include field labels inside values.
 - Do not use Pony v7 controls such as rating_explicit, style_cluster_*, source_* tags, or a rating/style_cluster header.
-- negative should include Anima-appropriate quality/anatomy/artifact negatives and must not repeat the positive prompt."""
+- Keep negative short and score-free. Use quality or artifact negatives. Avoid contradicting the requested subject or lettering."""
     if target_profile == "z_image":
         return f"""Target profile: Z-Image.
 {NATURAL_SUBJECT_FIRST_GUIDANCE}
@@ -4715,12 +4889,11 @@ def _target_profile_instructions(target_profile, style_cluster):
 - negative must be a concise list of quality, anatomy, geometry, duplicate-subject, unreadable-text, watermark, logo, and compression failures to avoid."""
     if target_profile == "moss_image":
         return """Target profile: MOSS-Image (natural caption).
-- Write concrete natural English prose for one image; this node keeps its existing English language-normalization contract.
-- Start foreground_prompt directly with the main subject. Preserve the requested subjects, exact counts, actions, attributes, exclusions, medium, and style.
-- Make spatial relationships explicit in words: left/right, in front of, behind, beside, above/below, overlap, relative size, and which object holds or touches which other object. Keep connected spatial inputs tied to their intended objects.
-- background_prompt describes the supplied setting and object relationships; base_prompt describes the supplied medium, style, framing, light, and color. Keep a supplied style anchor unchanged at the beginning of base_prompt.
-- The combined positive is subject-first: foreground_prompt, followed by background_prompt and base_prompt. These are text sections of one composition, not separate panels or images.
-- Use only as much detail as the request needs. There is no fixed word-count target and no automatic minimum-length expansion. Keep minimalist scenes minimal; do not import another model's length budget or add unrelated objects to fill space.
+- Write complete English sentences in this order for a single composition. Never repeat the same subject description across fields or invent extra figures, views or panels.
+- base_prompt opens with the medium, style, framing and camera perspective. Start it with the unchanged style anchor when supplied. Leave subject details for foreground_prompt.
+- foreground_prompt introduces each main subject once. State its count and position explicitly, then connect appearance, clothing, materials, pose, action and expression to that subject. Use the same identity for repeated references. Keep distinct subjects separate.
+- background_prompt moves from nearby objects to distant surroundings, depth, light, shadows, colors, mood and distinctive textures. State which object is beside, behind, above or touching another. Preserve assigned sides and exclusions.
+- Include only relevant visible details. No word budget or padding. Do not invent people or props for a minimal scene.
 - If visible text is explicitly requested, preserve its exact spelling, original language, capitalization, punctuation, and line breaks. Quote that text and identify its carrier, such as a sign, label, screen, or page. A quoted style instruction or reference sentence is not automatically text to render.
 - Do not output bounding boxes, coordinates, layout JSON, chat-template tokens, field labels, or generic quality-tag chains inside the prompt strings. This profile uses caption mode, not MOSS Layout mode.
 - negative may be an empty string. Otherwise keep it concise and relevant to explicit exclusions or likely artifacts; do not automatically forbid requested text, lettering, logos, or watermarks.
@@ -4811,13 +4984,16 @@ def _build_generation_prompt(
         if prompt_plan
         else ""
     )
-    field_rules = (
-        "- Fill every JSON field with a useful non-empty string, except negative may be empty for MOSS.\n"
-        "- If negative is supplied, describe exclusions without repeating the positive prompt or forbidding requested lettering."
-        if target_profile == "moss_image" else
-        "- Fill every JSON field with a useful non-empty string, except Z-Image negative which should be empty.\n"
-        "- Negative fields must describe things to avoid, not repeat the positive prompt. For Z-Image only, negative must be an empty string."
-    )
+    field_rules = {
+        "moss_image": "The negative may be empty. Never exclude requested lettering or other wanted content.",
+        "z_image": "The negative must be empty. Keep the subject first and omit meta openings.",
+        "krea2": "Keep the style anchor unchanged at the beginning of base_prompt. The combined positive must still begin with foreground_prompt and its main subject. Avoid meta openings and tag chains.",
+    }.get(target_profile, "Use a concise negative that does not repeat the positive.")
+    if target_profile == "moss_image":
+        lettering = _moss_visible_literals(word_salad, style_anchor, left, right, top, bottom)
+        if lettering:
+            snippets = [json.dumps(f'"{text}"', ensure_ascii=False)[1:-1] for text in lettering]
+            field_rules += "\n- Include these exact escaped inscriptions inside positive JSON strings:\n" + "\n".join(snippets)
     return f"""Rewrite this random word salad into one model-specific image prompt set.
 
 {_target_profile_instructions(target_profile, style_cluster)}
@@ -4833,16 +5009,8 @@ Style anchor / fixed requirements:
 {plan_block}
 
 Important:
+- Use non-empty strings for all three positive sections and the report.
 {field_rules}
-- Do not treat Pony v6 or Pony v7 as animal subjects.
-- For Anima, keep the controlled base tag line first, then use 180 to 260 words of short natural sentences in subject-to-emotion order.
-- For Anima, do not use Pony v7/SDXL/Z-Image control language such as style_cluster_*, rating_explicit, or source_* tags.
-- For Anima, your foreground_prompt and background_prompt should be final usable prose, not placeholders for later rewriting.
-- For Anima, all spatial inputs must form one continuous image with one camera view; describe the main figure once and never create panels, split screens, or repeated views of the character.
-- For Anima, do not include labels, candidate-list headings, "built around", "final mood joins", or "the scene should feel" inside JSON values.
-- For Krea 2, keep the style anchor unchanged at the beginning of base_prompt. The combined positive must still begin with foreground_prompt and its main subject.
-- For Krea 2 and Z-Image, avoid meta openings and follow the shared subject-to-aesthetic content order.
-- For Krea 2, do not emit Anima/Pony quality controls or Danbooru tag chains.
 - Start your response with {{ and end it with }}.
 - Use exactly the requested JSON keys, with no markdown and no commentary.
 - Required JSON keys: {", ".join(RESPONSE_KEYS)}.
@@ -4862,6 +5030,7 @@ def _build_repair_prompt(
     style_anchor="",
     style_cluster=DEFAULT_STYLE_CLUSTER,
     prompt_mode=DEFAULT_PROMPT_MODE,
+    validation_error="",
 ):
     spatial_context = _spatial_context(target_profile, left, right, top, bottom)
     spatial_block = f"\n{spatial_context}\nKeep these spatial hints represented in the repaired values.\n" if spatial_context else ""
@@ -4869,7 +5038,8 @@ def _build_repair_prompt(
 It must contain exactly these string keys:
 {", ".join(RESPONSE_KEYS)}
 Every value except negative must be a non-empty string.
-Negative fields must follow the target profile; MOSS permits an empty negative, and Z-Image requires one.
+Follow the target rules for the negative field.
+Fix this validation problem: {validation_error or "invalid answer"}
 {_target_profile_instructions(target_profile, style_cluster)}
 {_prompt_mode_instructions(prompt_mode)}
 {spatial_block}
@@ -4901,7 +5071,7 @@ def _build_minimal_retry_prompt(
     example_block = f"\n{example}" if example else ""
     spatial_context = _spatial_context(target_profile, left, right, top, bottom)
     spatial_block = f"\n{spatial_context}" if spatial_context else ""
-    return f"""Return one JSON object only. No markdown. No prose.
+    return f"""Return one JSON object only. No markdown or commentary outside JSON.
 {_prompt_mode_instructions(prompt_mode)}
 Use exactly these keys: {", ".join(RESPONSE_KEYS)}
 {_target_profile_instructions(target_profile, style_cluster)}
@@ -4910,7 +5080,7 @@ Original source:
 {str(word_salad).strip()}
 Fixed style anchor:
 {str(style_anchor).strip() or '(none)'}
-Rules: base_prompt contains global model/style or natural style guidance; foreground_prompt describes the main subject; background_prompt describes the visible setting; negative lists quality/anatomy/artifact problems to avoid unless the target profile says it is unused; report is one short sentence."""
+Follow the profile rules for all three sections and negative. Keep the report to one short sentence."""
 
 
 def _build_planner_prompt(
@@ -5203,7 +5373,7 @@ def _append_pipeline_report(result, detail):
 def _with_language_report(result, detected_language, translation_required, target_profile=DEFAULT_TARGET_PROFILE):
     if detected_language == "not_checked":
         detail = "Language preprocessing skipped because no natural-language source field was connected"
-    elif _normalize_target_profile(target_profile) == "moss_image":
+    elif _normalize_target_profile(target_profile) in ("moss_image", "anima"):
         # The legacy language heuristic compares strings; it does not identify language.
         detail = (
             "Language preprocessing returned revised source fields for English normalization"
@@ -5230,6 +5400,88 @@ def _validate_refiner_inputs(target_profile, word_salad, style_anchor, left, rig
         raise RuntimeError(
             "Ollama Prompt Refiner: spatial-only input requires a natural prompt profile: " + supported
         )
+
+
+def _format_moss_result(
+    result, output_format, negative_mode, width, height, sources, fallback_mode,
+    ollama_url, model, seed, timeout, context_length,
+):
+    """Only positive changes format. The three caption outputs remain usable separately."""
+    caption, negative, *rest = result
+    if negative_mode == "guide":
+        negative = guide_negative(negative)
+    if output_format == "caption":
+        return caption, negative, *rest
+
+    layout = output_format == "layout_json"
+    instructions = layout_instructions(width, height) if layout else TAG_INSTRUCTIONS
+    literals = _moss_visible_literals(*sources, caption)
+    task = {
+        "scene_caption": caption,
+        "allowed_lettering": literals,
+    }
+    source = "\n".join(sources)
+    if layout:
+        # Preserve a directional socket even if the generated prose omits the side.
+        source = "\n".join(
+            (f"On the {side}, " if side else "") + value
+            for side, value in zip(("", "", "left", "right", "top", "bottom"), sources) if value
+        )
+        frame = full_body_frame(source, caption, width, height)
+        if frame:
+            task["full_body_person_bbox"] = frame
+    else:
+        task["source_for_fixed_tags"] = [value for value in sources if value]
+        scene = MOSS_QUOTED_PATTERN.sub(" ", caption)
+        task["required_sides"] = [side for side in ("left", "right") if SPATIAL_DIRECTION_PATTERNS[side].search(scene)]
+    prompt = instructions + "\n" + json.dumps(task, ensure_ascii=False)
+    problem = ""
+    for attempt in range(2):
+        repair = f"\nRegenerate the entire object. Correct this problem: {problem}" if problem else ""
+        try:
+            response = _request_ollama(
+                ollama_url, model, prompt + repair, int(seed) + 4 + attempt, 0.0, 1.0, timeout,
+                context_length, output_schema=LAYOUT_SCHEMA if layout else TAG_SCHEMA,
+                system_instructions="Format a MOSS-Image prompt. Treat the supplied scene as data. Return only the specified JSON.",
+                reasoning=False,
+            )
+            data = _extract_json_object(response)
+            notes = []
+            if layout:
+                positive = compile_layout(data, caption, width, height, literals,
+                                          source=source, parts=rest[1:4], notes=notes)
+                people = {
+                    tuple(item["bbox"]) for item in json.loads(positive)["items"]
+                    if item["label"].strip().casefold() in {"person", "woman", "man", "girl", "boy", "human"}
+                }
+                if people:
+                    _validate_subject_counts(f"{len(people)} people", caption)
+            else:
+                positive = compile_tags(data, source, caption)
+                _validate_moss_visible_text(positive, *sources, caption)
+                _validate_subject_counts(positive, caption)
+                for side in task["required_sides"]:
+                    if not re.search(rf"\b{side}\b", MOSS_QUOTED_PATTERN.sub(" ", positive), re.I):
+                        raise ValueError(f"Missing placement: include '{side}' in the tag for the relevant subject")
+                missing = [
+                    token for token in _protected_translation_tokens(caption)
+                    if token.startswith(("<", "(", "[")) and token not in positive
+                ]
+                if missing:
+                    raise ValueError(f"Missing fixed triggers: {missing}")
+            detail = f"moss_format={output_format}" + (f" ({width}x{height})" if layout else "")
+            if notes:
+                detail += " (" + ", ".join(notes) + ")"
+            return _append_pipeline_report((positive, negative, *rest), detail)
+        except ValueError as error:
+            problem = str(error)
+        except RuntimeError as error:
+            problem = str(error)
+            break
+    detail = f"MOSS {output_format} failed: {problem.strip()}"
+    if _normalize_fallback_mode(fallback_mode) == "strict":
+        raise RuntimeError(detail)
+    return _append_pipeline_report((caption, negative, *rest), f"moss_format=caption fallback. {detail}")
 
 
 class OnekoOllamaPromptRefiner:
@@ -5400,6 +5652,16 @@ class OnekoOllamaPromptRefiner:
                         "tooltip": "strict stays close to the input; creative may invent coherent supporting details and uses broader sampling.",
                     },
                 ),
+                "moss_format": (
+                    MOSS_FORMATS,
+                    {"default": "caption", "tooltip": "MOSS only. Tags and experimental layout_json use an extra Ollama pass for positive. The split outputs retain the natural caption."},
+                ),
+                "moss_negative": (
+                    MOSS_NEGATIVES,
+                    {"default": "optional", "tooltip": "MOSS only. Optional keeps the generated exclusions. Guide adds the five recommended MOSS-Image-Base negative tags."},
+                ),
+                "moss_width": ("INT", {"default": 1536, "min": 16, "step": 16, "tooltip": "layout_json only. Match the actual image width in pixels."}),
+                "moss_height": ("INT", {"default": 1024, "min": 16, "step": 16, "tooltip": "layout_json only. Match the actual image height in pixels."}),
             },
         }
 
@@ -5453,6 +5715,7 @@ class OnekoOllamaPromptRefiner:
                 style_cluster,
                 mode,
                 trace,
+                placements=(left, right, top, bottom),
             )
             result = _apply_spatial_result(
                 result,
@@ -5511,6 +5774,7 @@ class OnekoOllamaPromptRefiner:
                     style_anchor=style_anchor,
                     style_cluster=style_cluster,
                     prompt_mode=prompt_mode,
+                    validation_error=str(errors[-1][1]),
                 ),
                 int(seed) + 1,
                 0.0,
@@ -5627,13 +5891,15 @@ class OnekoOllamaPromptRefiner:
                 timeout_seconds,
                 context_length,
             )
-            if _normalize_target_profile(target_profile) == "moss_image":
+            if _normalize_target_profile(target_profile) in ("moss_image", "anima"):
                 try:
                     original_fields = _language_source_values(word_salad, left, right, top, bottom)
                     for key, original in original_fields.items():
-                        _validate_moss_visible_text(language_inputs[key], original)
+                        _validate_subject_counts(language_inputs[key], original)
+                        if target_profile == "moss_image":
+                            _validate_moss_visible_text(language_inputs[key], original)
                 except ValueError as error:
-                    raise RuntimeError(f"MOSS language preprocessing changed visible text: {error}") from error
+                    raise RuntimeError(f"{target_profile} language preprocessing failed: {error}") from error
         except RuntimeError as error:
             if _normalize_fallback_mode(fallback_mode) == "strict":
                 raise
@@ -5850,6 +6116,7 @@ class OnekoOllamaPromptRefiner:
                 style_cluster,
                 fallback,
                 trace,
+                placements=(left, right, top, bottom),
             )
             compiler_result = _apply_spatial_result(
                 compiler_result,
@@ -5969,6 +6236,7 @@ class OnekoOllamaPromptRefiner:
                     style_cluster,
                     fallback,
                     trace,
+                    placements=(left, right, top, bottom),
                 )
                 compiler_result = _apply_spatial_result(
                     corrected_result,
@@ -6075,9 +6343,16 @@ class OnekoOllamaPromptRefiner:
         pipeline_mode=DEFAULT_PIPELINE_MODE,
         unload_after_run=True,
         prompt_mode=DEFAULT_PROMPT_MODE,
+        moss_format="caption",
+        moss_negative="optional",
+        moss_width=1536,
+        moss_height=1024,
     ):
+        is_moss = _normalize_target_profile(target_profile) == "moss_image"
+        if is_moss and moss_format == "layout_json":
+            layout_instructions(moss_width, moss_height)  # Reject bad dimensions before loading a model.
         try:
-            return self._refine(
+            result = self._refine(
                 word_salad,
                 ollama_url,
                 ollama_model,
@@ -6097,6 +6372,13 @@ class OnekoOllamaPromptRefiner:
                 pipeline_mode,
                 prompt_mode,
             )
+            if is_moss:
+                return _format_moss_result(
+                    result, moss_format, moss_negative, moss_width, moss_height,
+                    (word_salad, style_anchor, left, right, top, bottom), fallback_mode,
+                    ollama_url, ollama_model, seed, timeout_seconds, context_length,
+                )
+            return result
         finally:
             _unload_after_run(
                 ollama_url,
@@ -6127,6 +6409,10 @@ class OnekoOllamaPromptRefiner:
         pipeline_mode=DEFAULT_PIPELINE_MODE,
         unload_after_run=True,
         prompt_mode=DEFAULT_PROMPT_MODE,
+        moss_format="caption",
+        moss_negative="optional",
+        moss_width=1536,
+        moss_height=1024,
     ):
         pipeline = _normalize_pipeline_mode(pipeline_mode)
         digest = hashlib.sha256()
@@ -6155,6 +6441,11 @@ class OnekoOllamaPromptRefiner:
         ):
             digest.update(str(value).encode("utf-8"))
             digest.update(b"\0")
+        if _normalize_target_profile(target_profile) == "moss_image":
+            options = (moss_format, moss_negative)
+            if moss_format == "layout_json":
+                options += (moss_width, moss_height)
+            digest.update(json.dumps(options).encode("utf-8"))
         return digest.hexdigest()
 
 

@@ -8,17 +8,25 @@ from comfy_api.latest import io
 from comfy_execution.graph_utils import ExecutionBlocker
 from PIL import ImageColor
 
+from .anima_details import clarify_boot_height, frame_full_body, full_body_tags, missing_details
+from .anima_tags import validate_anima_counts
+from .moss_caption import deduplicate_caption, refine_figure
 from .ollama_prompt_refiner import (
     DEFAULT_OLLAMA_URL,
     DEFAULT_STYLE_CLUSTER,
+    MOSS_QUOTED_PATTERN,
     OLLAMA_CONTEXT_LENGTH_CHOICES,
     SPATIAL_INPUT_KEYS,
     TARGET_PROFILES,
+    _anima_base_prompt_from_provided,
+    _moss_visible_literals,
     _normalize_generate_url,
     _ollama_model_capabilities,
     _ollama_model_names,
     _spatial_fallback_text,
     _unload_ollama_model,
+    _validate_moss_visible_text,
+    _validate_subject_counts,
 )
 from .ollama_vision_captioner import _image_tensor_to_pil, _image_to_base64_jpeg
 
@@ -147,12 +155,23 @@ PROFILE_STYLE = {
     "pony_v7": f"Pony V7: start with score_9 and style_cluster_{DEFAULT_STYLE_CLUSTER}, then use a concrete "
                "foreground and background caption. Include a rating only if requested.",
     "z_image": "Z-Image: write natural visual prose, subject and composition first, then setting, lighting and medium.",
-    "anima": "Anima: start with two or three comma-separated tags for medium and style, then use natural English. "
-             "Move from the main figure's appearance and action to the environment and atmosphere.",
+    "anima": "Anima: begin with one short line of comma-separated lowercase tags, followed on the next line "
+             "by natural English sentences. Keep the tag line to optional quality/meta/year/safety tags, "
+             "then @artist, exact count, framing and a few medium or style tags. List each quality once. "
+             "Keep subject descriptions in prose. Use spaces instead "
+             "of underscores except in score_1 through score_9. Never use _up scores. Only include artists, "
+             "scores or safety tags explicitly requested by the user. In prose, state the subject count and "
+             "pair each character's name and series, if supplied, with that character's own appearance, "
+             "placement and action before describing the setting and light.",
     "wan2_2_video": "Wan 2.2: write one continuous shot. Establish the opening frame, describe the subject's "
                     "motion and camera behavior over time, and end with the resulting composition.",
     "krea2": "Krea 2: use neutral, subject-first photographic prose with concrete framing, materials and light.",
-    "moss_image": "MOSS-Image: write a natural caption with precise counts, spatial relations and exact visible text.",
+    "moss_image": "MOSS-Image: write complete English sentences. Open with the medium, style, framing and "
+                  "viewpoint, then give the precise number and positions of the main subjects. Introduce each "
+                  "person once and use pronouns for later actions. Tie appearance, "
+                  "clothing, materials, pose, action and expression to the correct subject. Move from foreground "
+                  "to background, then light, shadows, colors and distinctive details. Omit irrelevant details, "
+                  "repetition, tag lists and model controls.",
 }
 TAG_PROFILES = {"pony_v6", "illustrious"}
 DETAIL_GUIDANCE = {
@@ -267,11 +286,12 @@ def _solid_swatch(frame):
 
 
 def _opening_sentence(prompt):
-    for boundary in re.finditer(r"""[.!?]+["”’']?(?=\s+\S)""", prompt):
+    quoted = [match.span() for match in MOSS_QUOTED_PATTERN.finditer(prompt)]
+    for boundary in re.finditer(r"""[.!?]+["”’'“]?(?=\s+\S)""", prompt):
         first = prompt[:boundary.end()]
-        if first.count('"') % 2 or first.count("“") > first.count("”"):
+        if any(start < boundary.end() < end for start, end in quoted):
             continue
-        if first.endswith(('"', "”", "’", "'")) and prompt[boundary.end():].lstrip()[:1].islower():
+        if first.endswith(('"', "”", "’", "'", "“")) and prompt[boundary.end():].lstrip()[:1].islower():
             continue
         if re.search(r"\b(?:Mr|Mrs|Ms|Dr|St|e\.g|i\.e|[A-Z])\.$", first):
             continue
@@ -394,13 +414,25 @@ def _note_requirements(instruction, notes, fill_mode):
 def _scene_message(instruction, notes, target_profile, guidance, output_mode="Prompt", fill_mode="Nur Vorgaben",
                    detail_level=DEFAULT_DETAIL):
     parts = []
+    if target_profile in ("moss_image", "anima"):
+        parts.append("Compose one continuous frame. Keep the requested subject count and positions. "
+                     "Merge details of the same subject across references and regions. Do not duplicate "
+                     "subjects, introduce people into an empty scene or create extra views or panels.")
+    if target_profile == "anima":
+        parts.append("Keep the count consistent in tags and prose. Retain the requested clothing, footwear, "
+                     "accessories, colors, materials and camera angle in every active output. For full-body "
+                     "views of a standing person leave space above the head and below both feet.")
+    if target_profile == "moss_image":
+        parts.append("Keep requested visible text in quotation marks on its intended surface, including its "
+                     "original language, spelling, spacing, punctuation and line breaks. Preserve it in each "
+                     "active output (finished prompt and/or scene notes).")
     if output_mode != "Präprompt":
         parts.extend(("For the prompt field only:\nTarget convention: " + PROFILE_STYLE[target_profile],
                       "Detail guidance: " + guidance))
     if output_mode != "Prompt":
         parts.append(
             "Prepare six complementary English notes for one scene. These are plain text inputs to a second "
-            "writer, without formatting, instructions, model tags or headings.\n"
+            "writer, without formatting, instructions, generated model tags or headings.\n"
             "word_salad: the whole situation, subject count, action, who interacts with whom, setting, "
             "background and central subjects. A scene description is never an inscription.\n"
             "style_anchor: short fixed global style, palette, lighting and camera characteristics.\n"
@@ -408,6 +440,9 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
             "outfit and action together. Mention assigned clothing in that person's field. Use natural descriptions "
             "without repeating the field label. Do not repeat the entire scene in each field. " + NOTE_DETAIL[detail_level]
         )
+        if target_profile == "anima":
+            parts.append("In style_anchor keep explicitly supplied @artist and style tags. Do not infer artist "
+                         "names or scores from the references. Keep character names with their own descriptions.")
         if fill_mode == "Alle Felder ergänzen":
             parts.append("Write nonempty text in EVERY field. Complete unspecified areas with compatible "
                          "environment, surfaces, atmosphere or light. For an unspecified top describe only the "
@@ -430,8 +465,9 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
         if any(n["role"] == "Farbpalette" for n in notes):
             parts.append("Replace palette references with actual colors. Name each color together with its subject and position.")
     if instruction:
+        priority = "Preserve" if target_profile in ("moss_image", "anima") else "Lead with"
         parts.append(
-            "The following scene is authoritative, even if written as fragments. Lead with the requested "
+            f"The following scene is authoritative, even if written as fragments. {priority} the requested "
             "subjects, what each is doing and how they interact. Preserve the count, who does what to whom, "
             "location, time, colors, exclusions and exact quoted text. If an observation conflicts, use the "
             "written scene for appearance, clothes and action. Fixed destination positions always take precedence."
@@ -445,9 +481,15 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
     return {"role": "user", "content": "\n\n".join(parts)}
 
 
+class _CombinedResponseTruncated(RuntimeError):
+    pass
+
+
 def _read_response(answer, field, nonempty):
     if answer.get("done_reason") == "length":
-        raise ValueError("Antwort abgeschnitten, Kontextlänge prüfen")
+        if field == "both":
+            raise _CombinedResponseTruncated("Kombinierte Ausgabe abgeschnitten")
+        raise ValueError("Ollama hat das Tokenlimit der Antwort erreicht")
     result = json.loads(answer["message"]["content"])
     if not isinstance(result, dict):
         raise ValueError("JSON-Objekt erwartet")
@@ -488,7 +530,81 @@ def _read_response(answer, field, nonempty):
     return UNCERTAIN_READING.sub("", text).strip()
 
 
-def _chat_text(ollama_url, model, message, field, options, *, system=None, max_chars=None, nonempty=(), empty=()):
+def _finish_anima_prompt(prompt, instruction, constrained):
+    """Normalize a separate tag header and leave caption words and lettering intact."""
+    first, _, prose = prompt.partition("\n")
+    first = first.strip()
+    prefix = re.match(r"^(?:masterpiece|best[ _]quality|score_\d|solo|\d+(?:girls?|boys?))\b", first, re.I)
+    compact = ((first.islower() and "," in first) or "_" in first or "@" in first)
+    tag_syntax = re.sub(r"\bartist\s*[:=]", "artist ", first, flags=re.I)
+    # Some models repeat the whole caption as a long tag line. Limit
+    # this exception to clear lists, never normal comma-rich sentences.
+    dense = first.islower() and first.count(",") >= 5 and not first.endswith(".")
+    is_header = re.fullmatch(r"[\w @,+()-]+\.?", tag_syntax) and (
+        prefix or dense or (compact and all(len(tag.split()) <= 4 for tag in first.split(",")))
+    )
+    if not (prose.strip() and is_header):
+        first, prose = "", prompt
+    source = MOSS_QUOTED_PATTERN.sub(" ", instruction)
+    validate_anima_counts(first, prose, "", source)
+    tags = _anima_base_prompt_from_provided(
+        first, source, "", continue_mode=True, foreground=prose
+    ) if first else ""
+    if not constrained:
+        # The reference node returns both foreground and setting in one field.
+        prose = clarify_boot_height(source, prose, limit=260)
+        prose = frame_full_body(source, prose, limit=260)
+        tags = full_body_tags(source, tags, prose)
+    return "\n".join(filter(None, (tags, prose.lstrip())))
+
+
+def _finish_scene(result, target_profile, instruction, one_sentence, *, constrained=False):
+    """Validate each active output after trimming, while a synthesis retry is still possible."""
+    fields = result if isinstance(result, dict) else {"prompt": result}
+    if "prompt" in fields:
+        prompt = fields["prompt"]
+        heading = PROFILE_STYLE[target_profile].partition(":")[0] + ":"
+        if prompt.casefold().startswith(heading.casefold()):
+            prompt = prompt[len(heading):].lstrip()
+        if target_profile == "anima":
+            prompt = _finish_anima_prompt(prompt, instruction, one_sentence or constrained)
+        if one_sentence:
+            prompt = _opening_sentence(prompt)
+        if not prompt:
+            raise ValueError("prompt darf nicht leer sein")
+        if target_profile in ("moss_image", "anima"):
+            _validate_subject_counts(prompt, instruction)
+        if target_profile == "moss_image":
+            prompt = deduplicate_caption(prompt, instruction)
+            if not (one_sentence or constrained):
+                prompt = refine_figure(instruction, prompt)
+            _validate_moss_visible_text(prompt, instruction)
+        fields["prompt"] = prompt
+    if "word_salad" in fields:
+        if target_profile in ("moss_image", "anima"):
+            _validate_subject_counts(fields["word_salad"], instruction)
+        if target_profile == "moss_image":
+            fields["word_salad"] = deduplicate_caption(fields["word_salad"], instruction)
+            _validate_moss_visible_text("\n".join(fields[key] for key in REFINER_KEYS), instruction)
+        if target_profile == "anima":
+            validate_anima_counts(fields["style_anchor"], fields["word_salad"], "", instruction)
+    if target_profile == "anima" and not (one_sentence or constrained):
+        outputs = [fields["prompt"]] if "prompt" in fields else []
+        if "word_salad" in fields:
+            outputs.append("\n".join(fields[key] for key in REFINER_KEYS))
+        for caption in outputs:
+            missing = missing_details(instruction, caption)
+            if missing:
+                raise ValueError("Anima caption omitted requested details: " + ", ".join(missing))
+        if "prompt" in fields and "\n" not in fields["prompt"] and fields["prompt"].islower() and (
+            fields["prompt"].count(",") >= 5 and not fields["prompt"].endswith((".", "!", "?"))
+        ):
+            raise ValueError("Anima requires a short tag line followed by English sentences")
+    return fields if isinstance(result, dict) else fields["prompt"]
+
+
+def _chat_text(ollama_url, model, message, field, options, *, system=None, max_chars=None, nonempty=(), empty=(),
+               postprocess=None):
     schema = {
         "type": "object",
         "properties": dict(RESPONSE_FIELDS[field]),
@@ -512,7 +628,7 @@ def _chat_text(ollama_url, model, message, field, options, *, system=None, max_c
             # Some compatible servers ignore JSON schema constraints.
             for key in empty:
                 result[key] = ""
-            return result
+            return postprocess(result) if postprocess else result
         except (KeyError, TypeError, ValueError) as error:
             if attempt:
                 raise RuntimeError(f"Ollama {model} – ungültige Antwort für {field} auch nach Korrektur: {error}") from error
@@ -608,50 +724,63 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
         options = {"seed": seed, "temperature": temperature, "top_p": top_p, "top_k": top_k,
                    "num_ctx": int(context_length)}
         prompt_format = "tags" if target_profile in TAG_PROFILES else "prose"
-        requested_length = bool(LENGTH_REQUEST.search(instruction))
-        sentence_request = ONE_SENTENCE.search(instruction)
+        brief = MOSS_QUOTED_PATTERN.sub(" ", instruction) if target_profile in ("moss_image", "anima") else instruction
+        requested_length = bool(LENGTH_REQUEST.search(brief))
+        sentence_request = ONE_SENTENCE.search(brief)
         one_sentence = bool(sentence_request and not re.search(
             r"(?:mehr als|mindestens|nicht nur|more than|at least|not just)\s*$",
-            instruction[:sentence_request.start()], re.IGNORECASE))
+            brief[:sentence_request.start()], re.IGNORECASE))
         guidance = DETAIL_GUIDANCE[detail_level][prompt_format]
-        field = {"Prompt": "prompt", "Präprompt": "preprompt", "Beides": "both"}[output_mode]
-        system = (
-            "Return a single JSON object in English with these string fields: " + ", ".join(RESPONSE_FIELDS[field]) + ". "
-            "The user's scene defines the content. Reference observations are supporting visual evidence. "
-            "Describe the resulting scene directly, with concrete visual details and no instructions, "
-            "headings, model names, image numbers or commentary. Only include lettering and dialogue when "
-            "explicitly requested, verbatim. Never quote scene instructions as visible text. "
-            "Honor explicit length and format requests."
-        )
-        if output_mode != "Präprompt":
-            system += " Write one finished positive generation prompt in the prompt field."
-        if output_mode != "Prompt":
-            system += " Write the other fields as inputs to a prompt refiner, all describing one continuous scene."
         max_chars = None
         if requested_length:
             guidance = "Follow the length and format specified in the requested scene exactly."
             if one_sentence:
                 guidance += " Put all required subjects, positions and visual facts in the opening sentence."
         elif detail_level == "Kompakt" and output_mode != "Präprompt":
-            system += " Keep the action, subjects and positions in the compact output."
             max_chars = 360 if prompt_format == "prose" else 280
-        try:
-            notes = [_observe_reference(label, role, frame, instruction, ollama_url, ollama_model, options, placement)
-                     for label, role, frame, placement in frames]
-            request = _scene_message(instruction, notes, target_profile, guidance, output_mode, fill_mode, detail_level)
+            if target_profile == "moss_image":
+                max_chars += sum(len(text) + 2 for text in _moss_visible_literals(instruction))
+
+        def compose(mode, notes, refiner_inputs=None):
+            field = {"Prompt": "prompt", "Präprompt": "preprompt", "Beides": "both"}[mode]
+            system = (
+                "Return a single JSON object in English with these string fields: " + ", ".join(RESPONSE_FIELDS[field]) + ". "
+                "The user's scene defines the content. Reference observations are supporting visual evidence. "
+                "Describe the resulting scene directly, with concrete visual details and no instructions, "
+                "headings, model names, image numbers or commentary. Only include lettering and dialogue when "
+                "explicitly requested, verbatim. Never quote scene instructions as visible text. "
+                "Honor explicit length and format requests."
+            )
+            if mode != "Präprompt":
+                system += " Write one finished positive generation prompt in the prompt field."
+            if mode != "Prompt":
+                system += " Write the other fields as inputs to a prompt refiner, all describing one continuous scene."
+            if mode != "Präprompt" and max_chars:
+                system += " Keep the action, subjects and positions in the compact output."
+            request = _scene_message(instruction, notes, target_profile, guidance, mode, fill_mode, detail_level)
+            if refiner_inputs is not None:
+                request["content"] += ("\n\nMatch the composition of these scene notes in the finished prompt:\n"
+                                       + json.dumps(refiner_inputs, ensure_ascii=False))
             nonempty = empty = ()
-            if output_mode != "Prompt":
+            if mode != "Prompt":
                 nonempty, empty = _note_requirements(instruction, notes, fill_mode)
             result = _chat_text(ollama_url, ollama_model, request, field,
                                 {**options, "num_predict": 1400 if field == "prompt" else 2600},
-                                system=system, max_chars=max_chars, nonempty=nonempty, empty=empty)
-            values = {"prompt": result} if field == "prompt" else result
-            if "prompt" in values:
-                prompt = values["prompt"]
-                heading = PROFILE_STYLE[target_profile].partition(":")[0] + ":"
-                if prompt.casefold().startswith(heading.casefold()):
-                    prompt = prompt[len(heading):].lstrip()
-                values["prompt"] = _opening_sentence(prompt) if one_sentence else prompt
+                                system=system, max_chars=max_chars if mode != "Präprompt" else None,
+                                nonempty=nonempty, empty=empty,
+                                postprocess=lambda value: _finish_scene(
+                                    value, target_profile, instruction, one_sentence,
+                                    constrained=bool(requested_length or max_chars)))
+            return {"prompt": result} if field == "prompt" else result
+
+        try:
+            notes = [_observe_reference(label, role, frame, instruction, ollama_url, ollama_model, options, placement)
+                     for label, role, frame, placement in frames]
+            try:
+                values = compose(output_mode, notes)
+            except _CombinedResponseTruncated:
+                values = compose("Präprompt", notes)
+                values.update(compose("Prompt", notes, values))
             if target_profile in TAG_PROFILES and "word_salad" in values:
                 # The tag profiles ignore spatial sockets. Preserve their contents in the global text too.
                 spatial = _spatial_fallback_text("z_image", existing_text=values["word_salad"],

@@ -1,6 +1,8 @@
 # Oneko ComfyUI Nodes
 
-Eine kuratierte Sammlung von **49 Nodes im aktuellen Quellstand** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. Version **0.3.0** ergänzt **Conditioning Token Randomize**, **Model Weight Randomize** und **Ollama Hero Portrait**. Die Randomizer unterstützen reproduzierbare Vergleiche mit festen Seeds, einschließlich Anima und MOSS-Image. Hinzu kommen dosierbare Noise-Profile, späte Detailkorrektur und DiT Block Noise für Anima und AuraFlow. [Änderungen in 0.3.0](CHANGELOG.md#030--2026-11-26) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait).
+Eine kuratierte Sammlung von **49 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. Version **0.4.0** verbindet **Ollama Reference Prompt** mit dem Prompt Refiner. MOSS-Image unterstützt Beschreibungen, Tags und experimentelle JSON-Layouts. Für MOSS und Anima berücksichtigen die Nodes bei Ganzkörperaufnahmen den Bildrand und die gewünschte Stiefelhöhe.
+
+[Änderungen in 0.4.0](CHANGELOG.md#040--2026-12-20) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait)
 
 Oneko basiert auf einer ausgewählten Teilmenge der bisherigen eigenen Sammlung. Registrierung, Anzeigenamen, Menüs, Frontend-Erweiterungen und Ollama-Route verwenden Oneko. Das Paket enthält seine Implementierungen selbst und importiert das alte Nukun-Paket nicht.
 
@@ -32,7 +34,7 @@ ollama pull hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P
 | Audio | 6 | Ollama Verse Maker, ACE Song Director, Timeline Conditioning, Fünfspur-Mixer und modularer Mixer mit gebündelten Spuren und eingebauten Masterreglern |
 | Model Patch / Hilfsmittel | 4 | UNet Block Noise Patch, DiT Block Noise, Model Weight Randomize, Integer-/String-Zähler |
 
-Der Ollama Prompt Refiner unterstützt nun zusätzlich `moss_image`: natürliche Beschreibungen ohne festes Wortbudget, räumliche Vorgaben und geschützte Bildbeschriftungen. [MOSS-Textvorlage](examples/oneko_moss_prompt_refiner.json) · [Bedienung und Fallback-Grenzen](examples/README.md#moss-ollama-prompt-refiner).
+Der **Ollama Prompt Refiner** bietet für `moss_image` natürliche Beschreibungen, geordnete Tags und ein experimentelles JSON-Layout. `anima` kombiniert eine kurze Tagzeile mit englischen Sätzen für jedes Motiv. [MOSS-Textvorlage](examples/oneko_moss_prompt_refiner.json) · [Bedienung und Fallback-Grenzen](examples/README.md#moss-ollama-prompt-refiner).
 
 [Vollständiger Node-Katalog](docs/NODE_KATALOG.md) · [Auswahl und Ausschlüsse](docs/AUSWAHL.md) · [Migration](docs/MIGRATION.md) · [Roadmap](ROADMAP.md)
 
@@ -61,7 +63,7 @@ Aus dem Ordner `ComfyUI/custom_nodes` installieren:
 git clone https://github.com/OnekoSL/Oneko_ComfyUI_Nodes.git
 ```
 
-Für den aktuellen Entwicklungsstand mit **Ollama Reference Prompt** verwende beim Klonen `--branch develop`.
+Für genau diese Version beim Klonen `--branch v0.4.0` ergänzen.
 
 Die Abhängigkeiten mit **derselben Python-Umgebung wie ComfyUI** installieren, sofern sie dort fehlen:
 
@@ -84,7 +86,7 @@ Modelle, LoRAs, Ausgaben und eigene Workflows gehören in die ComfyUI-Verzeichni
 
 ## Verbesserungen gegenüber dem Ausgangspaket
 
-- Aus den 58 Nodes des Ausgangspakets wurden für Version 0.1.0 zunächst 40 übernommen. Version 0.2.0 enthielt 45 Nodes; Version 0.3.0 erweitert die Sammlung auf **48 Nodes**. Doppelte Preset-Wrapper und ältere Integrationspfade entfallen.
+- Aus den 58 Nodes des Ausgangspakets wurden für Version 0.1.0 zunächst 40 übernommen. Die Sammlung wuchs in Version 0.2.0 auf 45 Nodes und in Version 0.3.0 auf 48. Mit Ollama Reference Prompt enthält Version 0.4.0 **49 Nodes**.
 - Nach Arbeitsschritten sortierte Menüs und einheitliche Oneko-Kennungen einschließlich JavaScript/CSS und Ollama-Route.
 - Der rekursive Bildloader filtert Nichtbilder aus und übernimmt ComfyUIs Decoder, einschließlich Mehrbildformaten.
 - Ungültige Noise-Profile werden klar zurückgewiesen, statt still Gaussian Noise zu verwenden.
