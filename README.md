@@ -1,8 +1,8 @@
 # Oneko ComfyUI Nodes
 
-Eine kuratierte Sammlung von **49 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. Version **0.4.0** verbindet **Ollama Reference Prompt** mit dem Prompt Refiner. MOSS-Image unterstützt Beschreibungen, Tags und experimentelle JSON-Layouts. Für MOSS und Anima berücksichtigen die Nodes bei Ganzkörperaufnahmen den Bildrand und die gewünschte Stiefelhöhe.
+Eine kuratierte Sammlung von **50 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. Neu in **0.5.0** ist [Save Image (Oneko)](examples/README.md#save-image) mit Dateiprüfung und Bildverlauf. MOSS-Image unterstützt Beschreibungen, Tags und experimentelle JSON-Layouts. Für MOSS und Anima berücksichtigen die Nodes bei Ganzkörperaufnahmen den Bildrand und die gewünschte Stiefelhöhe.
 
-[Änderungen in 0.4.0](CHANGELOG.md#040--2026-12-20) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait)
+[Änderungen in 0.5.0](CHANGELOG.md#050--2026-12-22) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait)
 
 Oneko basiert auf einer ausgewählten Teilmenge der bisherigen eigenen Sammlung. Registrierung, Anzeigenamen, Menüs, Frontend-Erweiterungen und Ollama-Route verwenden Oneko. Das Paket enthält seine Implementierungen selbst und importiert das alte Nukun-Paket nicht.
 
@@ -29,7 +29,7 @@ ollama pull hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P
 | Conditioning | 6 | CLIP Sculpt, T5/Qwen-Ausgleich, Diagnose, Anpassung und Token Randomize |
 | Regionen | 6 | Split-/Rechteckmasken, Prompt-Encoding und natives Conditioning |
 | Sampling | 5 | Universal KSampler, zwei Guider-Varianten, Noise Profile Cycler und Empty Latent Aspect Ratio |
-| Bilder und Upscaling | 3 | Rekursiver Loader, USDU HiResFix, Pixel Anchored Remaster |
+| Bilder und Upscaling | 4 | Rekursiver Loader, [Save Image mit Dateiprüfung und Verlauf](examples/README.md#save-image), USDU HiResFix, Pixel Anchored Remaster |
 | Wan 2.2 Video | 9 | Einstellungen, TI2V-Latent, Fortsetzung, Manifeste, Segmente und Zusammenbau |
 | Audio | 6 | Ollama Verse Maker, ACE Song Director, Timeline Conditioning, Fünfspur-Mixer und modularer Mixer mit gebündelten Spuren und eingebauten Masterreglern |
 | Model Patch / Hilfsmittel | 4 | UNet Block Noise Patch, DiT Block Noise, Model Weight Randomize, Integer-/String-Zähler |
@@ -63,7 +63,7 @@ Aus dem Ordner `ComfyUI/custom_nodes` installieren:
 git clone https://github.com/OnekoSL/Oneko_ComfyUI_Nodes.git
 ```
 
-Für genau diese Version beim Klonen `--branch v0.4.0` ergänzen.
+Für genau diese Version beim Klonen `--branch v0.5.0` ergänzen.
 
 Die Abhängigkeiten mit **derselben Python-Umgebung wie ComfyUI** installieren, sofern sie dort fehlen:
 
@@ -86,7 +86,7 @@ Modelle, LoRAs, Ausgaben und eigene Workflows gehören in die ComfyUI-Verzeichni
 
 ## Verbesserungen gegenüber dem Ausgangspaket
 
-- Aus den 58 Nodes des Ausgangspakets wurden für Version 0.1.0 zunächst 40 übernommen. Die Sammlung wuchs in Version 0.2.0 auf 45 Nodes und in Version 0.3.0 auf 48. Mit Ollama Reference Prompt enthält Version 0.4.0 **49 Nodes**.
+- Aus den 58 Nodes des Ausgangspakets wurden für Version 0.1.0 zunächst 40 übernommen. Die Sammlung wuchs in Version 0.2.0 auf 45 Nodes und in Version 0.3.0 auf 48. In 0.4.0 kam Ollama Reference Prompt dazu. Save Image ist die 50. Node in Version 0.5.0.
 - Nach Arbeitsschritten sortierte Menüs und einheitliche Oneko-Kennungen einschließlich JavaScript/CSS und Ollama-Route.
 - Der rekursive Bildloader filtert Nichtbilder aus und übernimmt ComfyUIs Decoder, einschließlich Mehrbildformaten.
 - Ungültige Noise-Profile werden klar zurückgewiesen, statt still Gaussian Noise zu verwenden.

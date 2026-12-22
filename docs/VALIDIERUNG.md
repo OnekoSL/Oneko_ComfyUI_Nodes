@@ -1,5 +1,13 @@
 # Validierungsstand
 
+## Release 0.5.0 — 22.12.2026
+
+Der isolierte Release-Stand mit 50 Nodes bestand unter ComfyUI 0.49.3 im CPU-Modus **1.960 Python-Tests und 114 Untertests**. Zusätzlich bestanden **92 JavaScript-Tests**. Zwei Tests für symbolische Links wurden unter Windows wegen fehlender Berechtigungen übersprungen.
+
+Die Tests für [Save Image (Oneko)](../tests/test_save_image.py) prüfen alle drei Bildformate, Metadaten, den unveränderten IMAGE-Ausgang, Pfade, Schreibfehler und die Wiederholung bei unlesbaren Dateien. Zwölf nebenläufige Speichervorgänge mit gleichem Startzähler erzeugten zwölf unterschiedliche Dateien. Die bestehende Datei blieb unverändert.
+
+Im separaten ComfyUI-Test mit zwei Farbflächen ließen sich die Bilder per Pfeiltaste wechseln. Der Verlauf blieb nach dem Neuladen des Tabs erhalten. Für zwei Workflows mit gleicher Knotennummer und unterschiedlichen Präfixen zeigten die Nodes jeweils die eigenen Bilder. [Beispiel](../examples/oneko_save_image.json)
+
 ## Release 0.4.0 — 20.12.2026
 
 Der isolierte Quellstand für das Release bestand mit **1.942 Python-Tests, 114 Untertests und 92 JavaScript-Tests**. Zwei Windows-Tests für symbolische Links wurden wegen fehlender Berechtigungen übersprungen. Die Python-Prüfung verwendete den CPU-Modus von ComfyUI 0.48.2. Die dokumentierten Bildtests für MOSS und Anima stehen unten.

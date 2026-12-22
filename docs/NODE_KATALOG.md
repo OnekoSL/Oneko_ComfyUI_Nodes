@@ -1,6 +1,6 @@
-# Node-Katalog: Oneko 0.4.0
+# Node-Katalog: Oneko 0.5.0
 
-Der aktuelle Quellstand enthält 49 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
+Der aktuelle Quellstand enthält 50 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
 ## Modellkompatibilität aller Nodes
 
@@ -33,6 +33,7 @@ Die hier geprüfte 5D-Korrektur ist eine separate lokale Änderung am ComfyUI-Co
 | Noise Profile Cycler | Gibt Noise-Profile und Zählerwerte aus. Namen wie `illustrious_*` und `pony_v7_*` bezeichnen Rauschrezepte. |
 | Empty Latent Aspect Ratio | Erzeugt leere Bild-Latents. Mit `auto` passt der Core Kanäle, räumliches Raster und bei Anima, Krea 2 sowie Qwen-Image die Zeitachse mit einem Frame an. Für ein Wan-Video mit mehreren Frames den passenden Video-Latent-Node verwenden. |
 | Load Image with Subfolders | Lädt Bilder und Masken über den Core-Decoder und arbeitet unabhängig vom nachgeschalteten Modell. |
+| Save Image | Speichert jeden Eintrag eines IMAGE-Batches als PNG, WebP oder JPEG, überprüft die Datei und gibt den Originalbatch weiter. |
 | HiResFix Tiled | Benötigt ein passendes Bildmodell, Conditioning, VAE, `UPSCALE_MODEL` und Ultimate SD Upscale. Bildläufe sind für MOSS-Image und lokal für Anima belegt. Für Faktor-16-VAEs werden externe `reference_latents` abgewiesen. Die optionale interne Referenz ist standardmäßig aus. |
 | Pixel Anchored Remaster | Benötigt ein passendes Bildmodell, Conditioning und VAE. Verwendet gekacheltes VAE-Encoding/-Decoding und Core-Sampling. Faktor 8 und 16 wurden auf CPU geprüft, ein MOSS-Image-GPU-Lauf ist dokumentiert. Die optionale Referenz ist standardmäßig an. |
 | UNet Block Noise Patch, DiT Block Noise | Verlangen die jeweilige Modellarchitektur. Die Übersicht enthält die unterstützten Modellfamilien und Beispiele. [Block Noise nach Modellarchitektur](../README.md#block-noise-nach-modellarchitektur) |
@@ -209,6 +210,14 @@ Zusätzlich zu 16:9 und 21:9 stehen folgende Formate bereit. Beispielmaße gelte
 | Node-ID | Anzeigename | Ausgänge |
 |---|---|---|
 | `OnekoLoadImageWithSubfolders` | [Load Image with Subfolders (Oneko)](../nodes/load_image_with_subfolders.py) | `IMAGE, MASK` |
+
+## Oneko/06 Image/Save
+
+| Node-ID | Anzeigename | Ausgänge |
+|---|---|---|
+| `OnekoSaveImage` | [Save Image (Oneko)](../nodes/save_image.py) | `IMAGE` |
+
+Die Node prüft die gespeicherten Bilddaten vor der Freigabe des Dateinamens. Sie zeigt Dateiname, Maße, Größe und den Verlauf der letzten 50 Bilder pro Tab, Workflow, Node und Präfix. [Beispiel und Formatoptionen](../examples/README.md#save-image)
 
 ## Oneko/06 Image/Upscale
 

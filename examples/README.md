@@ -1,5 +1,17 @@
 # Beispiele
 
+## Save Image
+
+Öffne [oneko_save_image.json](oneko_save_image.json) und klicke auf **Run**. Zwei Farbflächen landen als einzelne Dateien in `output/Oneko/Test`. Das Beispiel braucht kein Modell. Klicke auf die Vorschau und blättere mit **←** und **→**. Der Dateiname öffnet das Original. Der Verlauf merkt sich im Browser-Tab die Pfade der letzten 50 Bilder je Workflow, Node und Präfix. Beim Schließen des Tabs kann der Verlauf enden. Die Dateien bleiben erhalten.
+
+Für eigene Bilder verbinde `IMAGE` vom VAE Decode mit `images`. Trage bei `filename_prefix` beispielsweise `bild/moss_04` ein oder verbinde dort deinen String. Für dynamische String-Quellen wird der Verlauf nach der angeschlossenen Node gruppiert. Den unveränderten IMAGE-Batch kannst du am Ausgang weiterverwenden. Bei jedem Auftrag speichert die Node erneut, auch bei gleichem Seed.
+
+- **PNG** ist verlustfrei. `png_compression` von 0 bis 9 steuert den Rechenaufwand und die Dateigröße.
+- **WebP** verwendet `quality` von 1 bis 100. Bei 100 speichert die Node verlustfrei.
+- **JPEG** verwendet `quality` von 1 bis 100 und legt transparente Bereiche auf Weiß. Der Workflow liegt zusätzlich als ladbare `.workflow.json` neben dem Bild. Bei zu großen EXIF-Daten enthält `.metadata.json` die vollständigen Metadaten.
+
+ComfyUI muss Workflow-Daten mitliefern, damit sie gespeichert werden können. Mit `--disable-metadata` entfallen eingebettete Daten und JSON-Dateien. Die Node dekodiert jede geschriebene Datei und prüft Maße und Format. Bei einem Schreibfehler versucht sie es bis zu zweimal erneut. Bereits erfolgreich geschriebene Bilder bleiben bei einem späteren Fehler im Batch erhalten.
+
 ## Ollama Reference Prompt
 
 [Direkt zum fertigen Prompt](oneko_ollama_reference_prompt.json) · [Mit allen sechs Eingängen des MOSS-Refiners](oneko_ollama_reference_refiner.json)

@@ -2,6 +2,16 @@
 
 ## Noch nicht veröffentlicht
 
+## 0.5.0 — 2026-12-22
+
+Mit **Save Image (Oneko)** enthält das Paket 50 Nodes. Die neue Node lässt sich unter **Oneko → 06 Image → Save** auswählen. Bestehende Workflows bleiben unverändert.
+
+- Jeder Batch-Eintrag erhält eine eigene Datei. Die Node öffnet und dekodiert das geschriebene Bild, prüft Format und Abmessungen und gibt erst dann den endgültigen Dateinamen frei. Bei einem Schreibfehler gibt es bis zu zwei weitere Versuche.
+- In der Vorschau stehen Dateiname, Maße und Dateigröße. Klicke ins Bild und blättere mit **←** und **→** durch die letzten 50 Bilder im aktuellen Tab.
+- PNG, WebP und JPEG unterstützen Workflow-Metadaten. Bei JPEG liegt ein mitgelieferter Workflow zusätzlich als JSON neben dem Bild. Der IMAGE-Ausgang gibt den ursprünglichen Batch weiter.
+
+Nach dem Update ComfyUI neu starten und die Browserseite neu laden. [Beispiel ohne Modell](examples/oneko_save_image.json) · [Bedienung](examples/README.md#save-image)
+
 ## 0.4.0 — 2026-12-20
 
 Die Sammlung umfasst **49 öffentliche Nodes**. Nach dem Update ComfyUI neu starten und die Browserseite neu laden. [Hinweise für bestehende Workflows](docs/MIGRATION.md)
