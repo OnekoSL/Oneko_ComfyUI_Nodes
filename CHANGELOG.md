@@ -2,6 +2,15 @@
 
 ## Noch nicht veröffentlicht
 
+## 0.6.0 — 2026-12-22
+
+Mit **JSON View (Oneko)** enthält das Paket 51 Nodes. Nach dem Update ComfyUI neu starten und die Browserseite neu laden.
+
+- **Ollama Reference Prompt** ordnet Posen aus einem Gruppenbild den festgelegten Personenpositionen zu. Bei mehrfach zugeordneten Gesten prüft die Node das Bild erneut. Neue Hinweise erklären die Referenzrollen sowie `temperature`, `top_p` und `top_k`. [Anleitung und Gruppenbeispiel](examples/README.md#ollama-reference-prompt)
+- **MOSS und JSON View** unterstützen vereinfachte Layouts. Wenn die Layoutplanung fehlschlägt, liefert der Prompt Refiner für `layout_json` in den Modi `adaptive` und `continue` ein vereinfachtes JSON-Layout. `strict` meldet den Fehler. Mit JSON View kannst du einzelne Einträge aufklappen, den Originaltext kopieren und unverändert weitergeben. [Beispiel ohne Modell](examples/oneko_json_view.json)
+- **HiResFix Tiled** kann für wiederholbare Texturen die Kanten horizontal, vertikal oder in beiden Richtungen verbinden. `seamless_mode` bleibt standardmäßig auf `off`. Zusätzlicher Randkontext kann den Speicherbedarf erhöhen. [Beispiel 04](examples/oneko_example_04_hiresfix_tiled.json)
+- **Neun SFX-Listen** bieten 200 Geräuschbeschreibungen und 20 Akustikangaben. Die Vokabular-Nodes lesen die 59.676 Einträge im Anima-Index von ThetaCursed als einzelne Tags. [Ressourcen und Lizenz](resources/README.md)
+
 ## 0.5.0 — 2026-12-22
 
 Mit **Save Image (Oneko)** enthält das Paket 50 Nodes. Die neue Node lässt sich unter **Oneko → 06 Image → Save** auswählen. Bestehende Workflows bleiben unverändert.

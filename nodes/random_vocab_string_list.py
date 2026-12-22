@@ -66,10 +66,13 @@ def _resolve_vocab_path(vocab_file):
 
 def _load_words(vocab_file):
     path = _resolve_vocab_path(vocab_file)
-    with open(path, "r", encoding="utf-8") as vocab_file:
-        text = vocab_file.read()
+    with open(path, "r", encoding="utf-8") as source:
+        text = source.read()
 
-    words = [part.strip() for part in text.split(",") if part.strip()]
+    if path.lower().endswith(".txt") and "\nARTIST LIST STARTS BELOW:\n" in text:
+        words = [line.strip() for line in text.splitlines() if line.startswith("@")]
+    else:
+        words = [part.strip() for part in text.split(",") if part.strip()]
     if not words:
         raise RuntimeError(f"Random Vocab String List: vocab file is empty: {path}")
 
@@ -123,6 +126,7 @@ def _generate_slot(vocab_file, amount, word_index, slot_index):
 class OnekoRandomVocabStringList:
     @classmethod
     def INPUT_TYPES(cls):
+        available_files = _available_vocab_files()
         return {
             "optional": {
                 "chain": (
@@ -138,10 +142,10 @@ class OnekoRandomVocabStringList:
             },
             "required": {
                 "vocab_file": (
-                    _available_vocab_files(),
+                    available_files,
                     {
-                        "default": USER_VOCAB_LABEL if USER_VOCAB_LABEL in _available_vocab_files() else _available_vocab_files()[0],
-                        "tooltip": "Comma-separated word list to sample from. Add .csv, .txt, or .json files to this node pack's resources folder.",
+                        "default": available_files[0],
+                        "tooltip": "Select a word list or the Anima artist index. Add comma-separated .csv, .txt, or .json files to this node pack's resources folder.",
                     },
                 ),
                 "amount": (

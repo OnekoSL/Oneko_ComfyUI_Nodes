@@ -69,7 +69,8 @@ ATTRIBUTE_ROLES = {"Farbpalette", "Licht", "Pose", "Kameraperspektive", "Bildauf
 PORTRAIT_ROLES = {"Person", "Gesicht"}
 PERSON_DETAILS = {"Gesicht": "facial features", "Kleidung": "clothes and accessories", "Pose": "pose and gesture"}
 NOTE_DETAIL = {
-    "Kompakt": "Use brief phrases, retaining the essential facts.",
+    "Kompakt": "Keep word_salad to one or two sentences. Use one short phrase per other field. "
+               "State each action once. Do not summarize the scene again.",
     "Ausführlich": "Use concise, specific visual descriptions. Keep each regional note to one short phrase or sentence.",
     "Sehr ausführlich": "Preserve fine distinctions in appearance, materials, gestures, light and composition.",
 }
@@ -83,8 +84,9 @@ RESPONSE_FIELDS = {
         "hair": {"type": "string", "description": "Visible hair color, length, cut and texture."},
     },
     "details": {
-        "source_only": {"type": "string", "description": "Incidental lettering and source elements outside the assigned role."},
-        "details": {"type": "string", "description": "Transferable visual evidence. Describe markings by appearance. "
+        "source_only": {"type": "string", "maxLength": 96, "description": "Brief labels for excluded elements."},
+        "details": {"type": "string", "minLength": 1, "maxLength": 768,
+                    "description": "Transferable visual evidence. Describe markings by appearance. "
                     "Transcribe only explicitly requested, plainly legible text. Omit guesses."},
     },
     "attributes": {
@@ -299,7 +301,8 @@ def _opening_sentence(prompt):
     return prompt
 
 
-def _observe_reference(label, role, frame, instruction, ollama_url, model, options, placement=None):
+def _observe_reference(label, role, frame, instruction, ollama_url, model, options, placement=None,
+                       *, pose_positions=()):
     note = {"image": label, "role": role}
     focus = ROLE_GUIDANCE.get(role)
     if focus:
@@ -320,7 +323,19 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
                 note["placement"] = PLACEMENTS[last_word]
             return note
 
-    if role in PORTRAIT_ROLES:
+    if role == "Pose" and pose_positions:
+        field = "poses"
+        observation = (
+            "Describe the main action in this image. Locate the actors by their torsos: "
+            + ", ".join(pose_positions) + " from the viewer's perspective. "
+            "Start at each actor's shoulder and follow the arm outwards. In gestures report only "
+            "purposeful actions such as waving or carrying something, each once. Owner is where the "
+            "torso is, even if the outstretched arm ends across the picture. Do not list fingers, "
+            "resting hands or guesses. An observer needs no gesture. Use [] if there is no action. "
+            "In each position field describe only stance and facing direction in a short English phrase. "
+            "Omit appearance and scenery. Leave unmatched positions empty."
+        )
+    elif role in PORTRAIT_ROLES:
         # Source outfits easily override an explicitly requested costume in the final prompt.
         # Limit the model's output fields before the scene is composed.
         field = "portrait"
@@ -344,12 +359,16 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
             "in seen_on and the transferable characteristic alone in attribute. The attribute must stand on its "
             "own in another scene without naming the source subject, objects or location. "
         ) + (focus or "For color give color names. For lighting give direction, softness, highlights and shadows.")
+        if role == "Pose":
+            observation += (" Describe a single figure's posture and gestures. If multiple figures are visible, "
+                            "use only the principal figure. Keep its limbs and actions together.")
     else:
         field = "details"
         observation = (
             "Inspect this image for the assigned role. In details give the relevant, directly visible features "
-            "in English. Put unrelated subjects, props, incidental lettering and features replaced by the "
-            "written scene in source_only. Transcribe words only if requested and clearly legible. "
+            "in short English phrases without repetition. Skip unrelated subjects, props, incidental lettering "
+            "and features replaced by the written scene. Leave source_only empty or give up to three short "
+            "labels for excluded elements. Transcribe words only if requested and clearly legible. "
         ) + (focus or "Describe the features the role asks for, including exact shapes and colors where relevant.")
     image, _, _ = _image_to_base64_jpeg(frame)
     # Small vision models sometimes describe the requested scene instead of the photograph.
@@ -363,8 +382,43 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
     # Destination in the new scene must not affect which face is described in the source.
     assigned = "portrait" if field == "portrait" else role
     message = {"role": "user", "images": [image], "content": observation + "\nAssigned role: " + assigned}
-    note["details"] = _chat_text(ollama_url, model, message, field, {**options, "num_predict": 1536})
+    try:
+        details = _chat_text(ollama_url, model, message, field, {**options, "num_predict": 1536},
+                             pose_positions=pose_positions)
+        if field == "poses":
+            poses, gestures = details
+            disputed = {action: owners for action, owners in gestures.items() if len(owners) > 1}
+            if disputed:
+                gestures.update(_check_gesture_owners(ollama_url, model, message, options, disputed))
+            for action, owners in gestures.items():
+                for owner in owners:
+                    if action.casefold() not in poses[owner].casefold():
+                        poses[owner] = "; ".join(filter(None, (poses[owner], action)))
+            details = poses
+        note["details"] = details
+    except RuntimeError as error:
+        number = label.removeprefix("image_")
+        raise RuntimeError(f"Bild {number} ({role}): {error}") from error
     return note
+
+
+def _observe_scene(frames, instruction, url, model, options):
+    # Read all destinations first. A shared pose can be wired before the portraits.
+    positions = {pos for _, role, _, pos in frames if pos and role in PORTRAIT_ROLES}
+    fixed_poses = {pos for _, role, _, pos in frames if role == "Pose" and pos}
+    destinations = tuple(pos for pos in POSITIONS.values() if pos in positions)
+    notes = []
+    for label, role, frame, placement in frames:
+        shared = role == "Pose" and not placement and len(destinations) > 1
+        note = _observe_reference(label, role, frame, instruction, url, model, options, placement,
+                                  pose_positions=destinations if shared else ())
+        if shared:
+            for position, pose in note["details"].items():
+                if pose and position not in fixed_poses:
+                    notes.append({**note, "placement": position, "details": [pose]})
+        else:
+            notes.append(note)
+    return notes
 
 
 def _placement_instructions(notes):
@@ -378,16 +432,31 @@ def _placement_instructions(notes):
         "Fixed destination positions override conflicting position words in the scene. "
         "For unassigned references follow the scene text. Translate descriptions and positions into natural English."
     ]
+    occupied = []
     for position, group in groups.items():
         sources = ", ".join(f"{n['image']} ({n['role']})" for n in group)
         rules.append(f"Fixed {position}: {sources}.")
-        if any(n["role"] == "person" for n in group):
+        portraits = [n for n in group if n["role"] in ("person", "Gesicht")]
+        if portraits:
+            occupied.append(position)
+            target = "word_salad" if position == "center" else position
+            rules.append(f"Keep the {position} figure's identity, clothing and action together in one clause. "
+                         f"For scene notes put this figure's details in {target}.")
+            for portrait in portraits:
+                if portrait["role"] == "person" and portrait.get("details"):
+                    rules.append(f"Identity at {position}: " + json.dumps(portrait["details"], ensure_ascii=False))
             for n in group:
                 if n["role"] in PERSON_DETAILS and n["details"]:
                     detail = PERSON_DETAILS[n["role"]]
                     rules.append(f"Required {position} person's {detail}: "
                                  f"{json.dumps(n['details'], ensure_ascii=False)}. "
                                  "Include these in the person's description unless the user replaces them explicitly.")
+    if len(occupied) > 1:
+        rules.append("Distinct figures at " + ", ".join(occupied) + ". Keep the same assignments in "
+                     "the whole scene and regional descriptions. Describe who performs each gesture. "
+                     "A reaching hand or a shared object never changes which figure owns a limb. "
+                     "Top and bottom indicate location in the frame, never body rotation. "
+                     "Do not give an unassigned pose or outfit to every figure.")
     return "\n".join(rules)
 
 
@@ -485,7 +554,69 @@ class _CombinedResponseTruncated(RuntimeError):
     pass
 
 
-def _read_response(answer, field, nonempty):
+def _check_gesture_owners(ollama_url, model, message, options, disputed):
+    # One targeted check for the entire image, only if the same gesture was assigned twice.
+    properties = {}
+    questions = []
+    for i, (action, owners) in enumerate(disputed.items()):
+        key = f"action_{i}"
+        questions.append(f"{key}: {json.dumps(action, ensure_ascii=False)}")
+        properties[key] = {"type": "string", "enum": [*owners, "unclear"]}
+    question = (
+        "Which ONE person is clearly performing the action? Look at the shoulder where the arm starts. "
+        "Choose the location of that person's head and torso from the viewer's perspective, "
+        "not the direction of the action. If multiple people really do it or the owner is uncertain, "
+        "answer unclear.\n"
+        + "\n".join(questions)
+    )
+    payload = {"model": model, "messages": [{**message, "content": question}],
+               "format": {"type": "object", "properties": properties, "required": list(properties),
+                          "additionalProperties": False},
+               "options": {**options, "num_predict": 1024}, "think": False, "stream": False, "keep_alive": "5m"}
+    url = _normalize_generate_url(ollama_url).removesuffix("/generate") + "/chat"
+    answer = _post_chat(url, payload)
+    selected = {}
+    if answer.get("done_reason") != "length":
+        try:
+            selected = json.loads(answer["message"]["content"])
+        except (KeyError, TypeError, ValueError):
+            pass
+    verified = {}
+    for i, (action, owners) in enumerate(disputed.items()):
+        choice = selected.get(f"action_{i}") if isinstance(selected, dict) else None
+        verified[action] = [choice] if choice in owners else []
+    return verified
+
+
+def _read_poses(result, positions):
+    gestures = result.get("gestures", [])
+    if not isinstance(gestures, list):
+        raise ValueError("gestures must be a list")
+    if result.keys() - {"gestures"} != set(positions):
+        raise ValueError("Expected one pose field per position: " + ", ".join(positions))
+    poses = {}
+    for position in positions:
+        value = result[position]
+        if not isinstance(value, str):
+            raise ValueError(f"{position} must be a short phrase or an empty string")
+        poses[position] = "" if value.strip().casefold() in {"none", "n/a", "null", "unknown"} else value.strip()
+    assignments = {}
+    for entry in gestures:
+        if not isinstance(entry, dict) or entry.get("owner") not in positions:
+            raise ValueError("Each gesture must have one valid owner")
+        owner, gesture = entry["owner"], entry.get("gesture")
+        if not isinstance(gesture, str) or not gesture.strip():
+            raise ValueError("Each gesture must describe an action")
+        action = gesture.strip(" .[]\t\n").casefold()
+        if not action or action in {"none", "n/a", "unknown", "null"}:
+            continue
+        owners = assignments.setdefault(action, [])
+        if owner not in owners:
+            owners.append(owner)
+    return poses, assignments
+
+
+def _read_response(answer, field, nonempty, pose_positions=()):
     if answer.get("done_reason") == "length":
         if field == "both":
             raise _CombinedResponseTruncated("Kombinierte Ausgabe abgeschnitten")
@@ -493,6 +624,8 @@ def _read_response(answer, field, nonempty):
     result = json.loads(answer["message"]["content"])
     if not isinstance(result, dict):
         raise ValueError("JSON-Objekt erwartet")
+    if field == "poses":
+        return _read_poses(result, pose_positions)
     if field in ("prompt", "preprompt", "both"):
         keys = RESPONSE_FIELDS[field]
         if result.keys() != keys.keys():
@@ -603,12 +736,48 @@ def _finish_scene(result, target_profile, instruction, one_sentence, *, constrai
     return fields if isinstance(result, dict) else fields["prompt"]
 
 
+def _finish_compact_moss_notes(values, max_chars):
+    # A JSON grammar can close a string exactly at maxLength in the middle of a sentence.
+    summary = values["word_salad"]
+    first = _opening_sentence(summary)
+    if not first.endswith((".", "!", "?")):
+        return
+    if len(summary) >= 480 and not summary.endswith((".", "!", "?")):
+        values["word_salad"] = first
+    prompt = values.get("prompt", "")
+    if max_chars and len(first) <= max_chars <= len(prompt) and not prompt.endswith((".", "!", "?")):
+        values["prompt"] = first
+        # Preserve both complete regional descriptions when the overview has a short opening.
+        opening, separator, _ = first.partition(";")
+        for a, b in (("left", "right"), ("top", "bottom")):
+            if separator and values[a] and values[b] and len(values[a]) < 240 and len(values[b]) < 240:
+                regions = []
+                for key in (a, b):
+                    where = "On the" if key in ("left", "right") else "At the"
+                    detail = values[key].rstrip(".")
+                    regions.append(f"{where} {key}, {detail[:1].lower()}{detail[1:]}.")
+                joined = " ".join([opening + ".", *regions])
+                if len(joined) <= max_chars:
+                    values["prompt"] = joined
+                    break
+
+
 def _chat_text(ollama_url, model, message, field, options, *, system=None, max_chars=None, nonempty=(), empty=(),
-               postprocess=None):
+               postprocess=None, pose_positions=(), compact_notes=False):
+    if field == "poses":
+        properties = {"gestures": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"owner": {"type": "string", "enum": list(pose_positions)},
+                           "gesture": {"type": "string", "maxLength": 120}},
+            "required": ["owner", "gesture"], "additionalProperties": False,
+        }}}
+        properties.update({position: {"type": "string", "maxLength": 240} for position in pose_positions})
+    else:
+        properties = dict(RESPONSE_FIELDS[field])
     schema = {
         "type": "object",
-        "properties": dict(RESPONSE_FIELDS[field]),
-        "required": list(RESPONSE_FIELDS[field]),
+        "properties": properties,
+        "required": list(properties),
         "additionalProperties": False,
     }
     if max_chars is not None:
@@ -617,6 +786,10 @@ def _chat_text(ollama_url, model, message, field, options, *, system=None, max_c
         schema["properties"][key] = {"type": "string", "minLength": 1}
     for key in empty:
         schema["properties"][key] = {"type": "string", "enum": [""]}
+    if compact_notes:
+        for key in REFINER_KEYS:
+            if key not in empty:
+                properties[key] = {**properties[key], "maxLength": 480 if key == "word_salad" else 240}
     messages = [message] if system is None else [{"role": "system", "content": system}, message]
     payload = {"model": model, "messages": messages, "format": schema, "options": options,
                "think": False, "stream": False, "keep_alive": "5m"}
@@ -624,7 +797,7 @@ def _chat_text(ollama_url, model, message, field, options, *, system=None, max_c
     for attempt in range(2):
         answer = _post_chat(url, payload)
         try:
-            result = _read_response(answer, field, nonempty)
+            result = _read_response(answer, field, nonempty, pose_positions)
             # Some compatible servers ignore JSON schema constraints.
             for key in empty:
                 result[key] = ""
@@ -637,6 +810,37 @@ def _chat_text(ollama_url, model, message, field, options, *, system=None, max_c
                 budget = min(available, options["num_predict"] * 2)
                 if budget > options["num_predict"]:
                     payload = {**payload, "options": {**options, "num_predict": budget}}
+                # Repeating the same request and seed with more tokens can repeat the same loop.
+                if field == "preprompt":
+                    compact = {
+                        key: spec if key in empty or "maxLength" in spec else
+                        {**spec, "maxLength": 768 if key == "word_salad" else 320}
+                        for key, spec in schema["properties"].items()
+                    }
+                    correction = (
+                        "\nThe previous notes were too long. Use at most two short sentences for word_salad "
+                        "and a single short phrase for each other populated field. Preserve the subject count, "
+                        "assigned positions and exact requested text. Do not repeat the scene across fields."
+                    )
+                elif field == "poses":
+                    compact = {**properties, **{key: {"type": "string", "maxLength": 120} for key in pose_positions}}
+                    correction = ("\nOnly one short action per position, at most 12 words each. "
+                                  "Use an empty string when uncertain. No repetitions.")
+                elif field == "details":
+                    compact = {"source_only": {"type": "string", "enum": [""]},
+                               "details": {"type": "string", "minLength": 1, "maxLength": 240}}
+                    correction = (
+                        '\nLeave source_only empty (""). In details give only the most important visible '
+                        'features for this role in at most 25 words. Stop after one phrase.'
+                    )
+                else:
+                    compact = None
+                if compact is not None:
+                    retry = {**message, "content": message.get("content", "") + correction}
+                    payload = {**payload, "format": {**schema, "properties": compact},
+                               "messages": [*messages[:-1], retry]}
+                    continue
+                if budget > options["num_predict"]:
                     continue
             correction = (f"\nCorrect the previous error ({error}). Return a complete concise JSON object "
                           "with exactly these fields: " + ", ".join(schema["required"]) + ".")
@@ -764,18 +968,23 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
             nonempty = empty = ()
             if mode != "Prompt":
                 nonempty, empty = _note_requirements(instruction, notes, fill_mode)
+            compact_notes = (mode != "Prompt" and detail_level == "Kompakt" and not requested_length
+                             and not MOSS_QUOTED_PATTERN.search(instruction))
+            def finish(value):
+                if compact_notes and target_profile == "moss_image":
+                    _finish_compact_moss_notes(value, max_chars)
+                return _finish_scene(value, target_profile, instruction, one_sentence,
+                                     constrained=bool(requested_length or max_chars))
+
             result = _chat_text(ollama_url, ollama_model, request, field,
                                 {**options, "num_predict": 1400 if field == "prompt" else 2600},
                                 system=system, max_chars=max_chars if mode != "Präprompt" else None,
-                                nonempty=nonempty, empty=empty,
-                                postprocess=lambda value: _finish_scene(
-                                    value, target_profile, instruction, one_sentence,
-                                    constrained=bool(requested_length or max_chars)))
+                                nonempty=nonempty, empty=empty, compact_notes=compact_notes,
+                                postprocess=finish)
             return {"prompt": result} if field == "prompt" else result
 
         try:
-            notes = [_observe_reference(label, role, frame, instruction, ollama_url, ollama_model, options, placement)
-                     for label, role, frame, placement in frames]
+            notes = _observe_scene(frames, instruction, ollama_url, ollama_model, options)
             try:
                 values = compose(output_mode, notes)
             except _CombinedResponseTruncated:

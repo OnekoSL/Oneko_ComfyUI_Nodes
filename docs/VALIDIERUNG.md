@@ -1,5 +1,13 @@
 # Validierungsstand
 
+## Release 0.6.0 — 22.12.2026
+
+Der isolierte Release-Stand mit 51 Nodes bestand unter ComfyUI 0.49.3 im CPU-Modus **1.996 Python-Tests und 123 Untertests**. Zusätzlich bestanden **96 JavaScript-Tests**. Zwei Windows-Tests für symbolische Links wurden wegen fehlender Berechtigungen übersprungen.
+
+Die Ollama-Tests verwenden vorgegebene Modellantworten. Sie prüfen unter anderem die Zuordnung von Gruppenposen und Gesten sowie die Ausgabe eines vereinfachten MOSS-Layouts bei Formatfehlern. Die [HiResFix-Tests](../tests/test_hiresfix_seamless.py) prüfen die Randverarbeitung, Masken, Referenzen, Wavelet-Farbkorrektur und den ausgeschalteten Modus. Dieser Testlauf umfasste keine neue GPU-Bildserie und keinen Live-Vergleich mit einem Ollama-Modell.
+
+Alle neun SFX-Listen sind über die Vokabular-Nodes auswählbar. Der Anima-Index liefert 59.676 einzelne Tags. Die im Repository gespeicherte Datei und die mitgelieferte MIT-Lizenz stimmen mit dem [Quellstand des Anima-Style-Explorer](https://github.com/ThetaCursed/Anima-Style-Explorer/tree/1b17fbba0d4444d650a39f406ee30594cf128fef) überein.
+
 ## Release 0.5.0 — 22.12.2026
 
 Der isolierte Release-Stand mit 50 Nodes bestand unter ComfyUI 0.49.3 im CPU-Modus **1.960 Python-Tests und 114 Untertests**. Zusätzlich bestanden **92 JavaScript-Tests**. Zwei Tests für symbolische Links wurden unter Windows wegen fehlender Berechtigungen übersprungen.

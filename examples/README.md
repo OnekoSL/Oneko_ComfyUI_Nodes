@@ -42,6 +42,8 @@ Wähle für beide Nodes dasselbe **Zielmodell**. Pony V6 und Illustrious werten 
 
 Unter **Bildeingänge** wählst du 0 bis 16 Anschlüsse. **Rolle** und **Position** gelten jeweils für den ganzen Batch am Anschluss. Für unterschiedliche Einstellungen verbindest du Bilder einzeln. **Automatisch** folgt der gewünschten Szene. **Links**, **Rechts**, **Oben**, **Unten** und **Mitte** legen die Platzierung auch bei abweichenden Ortsangaben im Text fest.
 
+Fahre mit der Maus über einen Eintrag in der offenen Rollenliste. Der Tooltip erklärt, welche Merkmale Ollama beschreibt und wann sich die Rolle eignet. Bei geschlossener Liste siehst du denselben Hinweis über **Rolle für Bild**. Für zwei Rollen aus derselben Vorlage kannst du denselben Bildausgang mit zwei Eingängen verbinden.
+
 | Rolle | Was das Bild liefert |
 |---|---|
 | Motiv | Hauptmotiv, Form und charakteristische Merkmale |
@@ -50,10 +52,29 @@ Unter **Bildeingänge** wählst du 0 bis 16 Anschlüsse. **Rolle** und **Positio
 | Szene | Situation, Umgebung und räumliche Beziehungen |
 | Person | Gesicht und Haare einer Person. Das Outfit legst du im Text oder über **Kleidung** fest. |
 | Farbpalette, Licht | Farbtöne oder Beleuchtung mit Lichtrichtung und Schatten |
-| Gesicht, Pose, Kleidung | Gesichtszüge, Körperhaltung oder Outfit |
+| Gesicht | Gesichtszüge und Haare für eine bereits vorgesehene Figur |
+| Pose, Kleidung | Körperhaltung und Blickrichtung oder Outfit und Accessoires |
 | Kameraperspektive, Bildaufbau | Blickwinkel und Aufnahmeabstand oder Verteilung der Elemente im Bild |
 
 Für zwei Porträts ersetzt du die Farbreferenzen durch **Load Image** und wählst zweimal **Person**, einmal mit **Links** und einmal mit **Rechts**. Eine weitere Referenz mit **Kleidung** und **Rechts** liefert das Outfit für die rechte Figur. In **Gewünschte Szene** genügt „Auf einer Brücke im Regen reicht die Person links der Person rechts einen gelben Papierkranich. Links ein grüner Mantel.“ Bei Handlung, Aussehen und Kleidung hat der Text Vorrang vor den Vorlagen.
+
+**Beispiel mit gemeinsamer Pose im Museum**
+
+Für „Zwei erwachsene Besucherinnen betrachten ein Exponat in einem hellen Museum“ kannst du fünf Bilder verbinden.
+
+| Bild | Rolle | Position | Inhalt |
+|---|---|---|---|
+| 1 | Pose | Automatisch | Zwei Figuren. Die linke beugt sich vor und zeigt auf etwas, die rechte steht aufrecht. |
+| 2 | Person | Rechts | Porträt mit Brille |
+| 3 | Person | Links | Porträt mit braunem Haar |
+| 4 | Kleidung | Links | Orange Jacke |
+| 5 | Kleidung | Rechts | Dunkelblaue Jacke |
+
+Wenn **Person** oder **Gesicht** mindestens zwei verschiedene feste Positionen belegen, fragt die Node die Posen des Gruppenfotos getrennt für diese Positionen ab. Die Perspektive ist die des Betrachters. Ein Arm darf vor der anderen Figur liegen. Die Zuordnung richtet sich nach dem Oberkörper. Eine zusätzlich fest zugewiesene **Pose** ersetzt die Gruppenpose an dieser Position.
+
+Ordnet das Modell dieselbe Handbewegung mehreren Figuren zu, prüft es das Gruppenfoto dafür einmal zusätzlich. Bleibt die Zuordnung unklar, übernimmt die Node nur die eindeutigen Merkmale. Sollen beide dieselbe Bewegung ausführen, gib das ausdrücklich im Szenentext an.
+
+Beim Tausch von Bild 2 mit 3 und Bild 4 mit 5 wechseln die Besucherinnen ihre Plätze. Die Zeigegeste aus dem Gruppenfoto bleibt links. Soll die Geste mit der Person wandern, verwende eine eigene Posenreferenz und ändere ihre Position zusammen mit Porträt und Kleidung. Kontrolliere die Zuordnung in `left` und `right`, bei vertikaler Anordnung in `top` und `bottom`. Die Mitte steht in `word_salad`.
 
 Für solche Szenen empfehlen wir das voreingestellte **HauhauCS Q6**. Prüfe in `word_salad`, wer wem etwas übergibt, und in `left` und `right`, ob die Kleidung zur richtigen Person gehört. Gemma4 Creative E2B hat im Test die Richtung einer Übergabe trotz richtiger Positionen vertauscht.
 
@@ -62,6 +83,18 @@ Bei einer durchgehend einfarbigen Vorlage mit einer reinen Farbrolle liest die N
 **Ollama-Modell** wählt den Prompt-Autor. Empfohlen und voreingestellt ist **Gemma-4-E4B-Uncensored-HauhauCS-Aggressive** in 6 Bit (`Q6_K_P`). **Zielmodell** legt das Format fest, etwa Z-Image für natürliche Prosa, Illustrious für Tags oder Wan 2.2 für Bewegung und Kamera. Der Ausgang `prompt` liefert den englischen `STRING` für Vorschau oder Textencoder. Anschließend entlädt die Node das Ollama-Modell. [Ollama-Installationsbefehl](../README.md#ollama-reference-prompt)
 
 **Detailgrad** steht auf **Ausführlich**. Bei natürlichsprachlichen Profilen wie MOSS-Image sind etwa 110–170 englische Wörter das Ziel, bei Illustrious und Pony V6 etwa 20–35 Tags. **Kompakt** und **Sehr ausführlich** passen den Umfang an. Eine ausdrückliche Längenvorgabe im Text hat Vorrang. Die Regler `temperature`, `top_p` und `top_k` starten bei **1.0**, **0.95** und **64**. Sie gelten für jede Bildanalyse und für den fertigen Prompt.
+
+### Wortwahl bei Bildanalyse und Prompt
+
+Fahre mit der Maus über einen Regler. Der Hinweis erklärt den aktuellen Wert und nennt Startwerte zum Ausprobieren. Die folgenden Beispiele beziehen sich auf die [Ollama-Parameter](https://docs.ollama.com/modelfile#valid-parameters-and-values). Die Wirkung hängt vom Modell und von der Vorlage ab.
+
+| Regler | Wirkung | Wann ausprobieren? |
+|---|---|---|
+| `temperature` | Niedrigere Werte bevorzugen naheliegende Wörter. Höhere Werte geben selteneren Formulierungen mehr Gewicht. | Teste 0,30 für möglichst ähnliche Beschreibungen einer Figur, 0,70 für etwas Variation und 1,00 als Oneko-Standard. Über 1,00 können leichter unpassende Details entstehen. |
+| `top_p` | Behält so viele der wahrscheinlichsten nächsten Textbausteine, bis ihre Wahrscheinlichkeiten zusammen die Schwelle erreichen. Die Anzahl kann wechseln. | Teste 0,80, wenn du die Wortwahl gegenüber 0,95 eingrenzen möchtest. 1,00 hebt diesen Filter auf. |
+| `top_k` | Begrenzt die Anzahl der möglichen nächsten Textbausteine. `top_p` kann die Auswahl weiter einschränken. | Teste 20 statt 64 für weniger Varianten. Bei 1 bleibt nur eine Wahl, bei 0 entfällt die feste Obergrenze. |
+
+Für einen Vergleich lasse den Ollama-Seed auf **fixed** und ändere jeweils nur einen Regler. Vergleiche den Ausgang `prompt` mit **Preview Any**. Bei `temperature = 0` oder `top_k = 1` hat ein anderer Seed meist kaum Einfluss. Für weitere Varianten kannst du anschließend den Seed wechseln.
 
 ## Conditioning und Modellgewichte randomisieren
 
@@ -188,7 +221,9 @@ Die bisherigen Modi gelten auch für MOSS:
 | `strict` | Verlangt eine gültige Antwort und meldet einen Fehler, wenn auch die Reparaturversuche scheitern. |
 | `continue` | Verwendet noch verfügbare Antwortteile und dokumentiert ignorierte Probleme im Report; fehlende oder fehlerhafte Angaben sind dadurch nicht automatisch behoben. |
 
-Die Modi `single`, `plan_compile` und `plan_compile_review` bleiben verfügbar. Tags und Layout benötigen nach der Beschreibung einen zusätzlichen Ollama-Aufruf. Bei einer fehlerhaften Struktur versucht die Node einmal, das Ergebnis korrigieren zu lassen. Scheitert die Formatierung, meldet `strict` einen Fehler. In den beiden anderen Modi erhältst du die Beschreibung und den Hinweis `moss_format=caption fallback` im Report. Wer im nächsten Schritt JSON parst, sollte `strict` wählen. Das Modell wird bei aktivem `unload_after_run` nach dem letzten Aufruf entladen.
+Die Modi `single`, `plan_compile` und `plan_compile_review` bleiben verfügbar. Tags und Layout benötigen nach der Beschreibung einen zusätzlichen Ollama-Aufruf. Bei einer fehlerhaften Struktur versucht die Node einmal, das Ergebnis korrigieren zu lassen. Scheitert die Formatierung, meldet `strict` einen Fehler. Das Modell wird bei aktivem `unload_after_run` nach dem letzten Aufruf entladen.
+
+Bei `adaptive` und `continue` bleibt `positive` für `layout_json` auch bei einem Formatierungsfehler gültiges JSON. Die vollständige Beschreibung steht in `summary.caption`. Das vereinfachte Layout nutzt eine Box für die ganze Szene oder den lokal berechneten Rahmen einer einzelnen Ganzkörperfigur. Angeforderte Schriftzüge bleiben ohne genauere Platzierung erhalten. Der Ausgang `report` nennt den Grund unter `moss_format=layout_json fallback`. Wenn du nur ein erfolgreich geprüftes Ollama-Layout weiterverarbeiten möchtest, wähle `strict`. Bei fehlgeschlagener Tag-Formatierung liefern `adaptive` und `continue` weiterhin die Beschreibung und melden `moss_format=caption fallback`.
 
 Für die Bildpipeline `positive` und `negative` mit den Text-Eingängen des MOSS-Balancers oder der Text-Encode-Nodes verbinden. Dort den MOSS-Textencoder mit `clip_type=moss_image` verwenden. **Ollama Reference Prompt** liefert bei `moss_image` direkt eine Beschreibung. Für Tags oder Layout die Ausgabe **Präprompt** wählen und die sechs Felder mit dem Refiner verbinden. Beide Nodes prüfen erkennbare Widersprüche bei expliziten Personenzahlen. Mehrdeutige Formulierungen und die tatsächliche Bildwirkung bleiben prüfbedürftig.
 
@@ -319,6 +354,10 @@ Der bestehende [MOSS-Workflow](oneko_empty_latent_aspect_ratio_moss.json) dient 
 Die Maße richten sich nach dem verwendeten VAE. Nicht passende Endmaße werden auf das Raster abgerundet, bei MOSS auf Vielfache von 16; die bisherige Mindestgröße von 64 Pixeln je Seite bleibt erhalten. Faktor-8-VAEs behalten ihr bisheriges Größen-/Interpolationsverhalten. Im settings_report stehen die tatsächlich vorgesehenen Endmaße. Diese Beispiele erklären die Bedienung; eine neue Bildqualitätsbewertung ist damit nicht verbunden.
 
 ## MOSS: HiResFix Tiled
+
+Für eine wiederholbare Textur im Beispiel 04 ein kachelbares Bild an den Bildeingang legen und `seamless_mode=xy`, `seamless_padding=128` und `seamless_blend=64` wählen. Für die Kontrolle **Offset Image** hinter den ersten Ausgang schalten und beide Achsen um 50 % verschieben. Die vier Ecken treffen sich dann in der Mitte. Mit `repeat_x=2` und `repeat_y=2` sieht man das Muster als Fläche. Für eine Prüfung mit und ohne Wavelet den Seed fixieren und nur `color_correction` wechseln.
+
+Mit `x` werden links und rechts verbunden, mit `y` oben und unten. Für gewöhnliche Fotos oder Illustrationen bleibt `off` sinnvoll. Die Eingabe sollte an den gewählten Rändern bereits zusammenpassen. Das Verfahren kann bei stark voneinander abweichenden Motiven Doppelkonturen erzeugen. Den nativen Seamless-Patch für Modell und VAE nur beim Erzeugen der ganzen Ausgangstextur verwenden. Für die einzelnen USDU-Ausschnitte das ungepatchte Modell und VAE anschließen.
 
 Das dekodierte Bild an **HiResFix Tiled (Oneko)** anschließen; Modell, VAE, positive/negative Conditionings und ein bereits installiertes Upscale-Modell verbinden. [Beispiel 04](oneko_example_04_hiresfix_tiled.json) zeigt die Verdrahtung. Für MOSS die dortige Checkpoint-Pipeline durch MOSS-Loader und MOSS-Latent ersetzen.
 

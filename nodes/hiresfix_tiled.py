@@ -1,6 +1,9 @@
 import logging
 import math
 
+import torch
+import torch.nn.functional as F
+
 import comfy.sample
 import comfy.samplers
 import comfy.utils
@@ -137,6 +140,18 @@ class OnekoHiResFixTiled:
                         "tooltip": "Wavelet color correction strength: 0 leaves the refined image unchanged; 1 fully restores the input's broad colors and lighting.",
                     },
                 ),
+                "seamless_mode": (
+                    ["off", "x", "y", "xy"],
+                    {"default": "off", "tooltip": "Preserve repeating textures across left/right (x), top/bottom (y), or both edges. Uses extra tiles. Start with a tileable image."},
+                ),
+                "seamless_padding": (
+                    "INT", {"default": 128, "min": 8, "max": 1024, "step": 8,
+                            "tooltip": "Context from the opposite edge, per side in output pixels. Independent of tile_padding."},
+                ),
+                "seamless_blend": (
+                    "INT", {"default": 64, "min": 1, "max": 1024, "step": 1,
+                            "tooltip": "Crossfade distance on each side of the join, limited to available context and half the image."},
+                ),
             },
         }
 
@@ -144,7 +159,7 @@ class OnekoHiResFixTiled:
     RETURN_NAMES = ("image", "upscaled_image", "seed")
     FUNCTION = "hiresfix"
     CATEGORY = "Oneko/06 Image/Upscale"
-    DESCRIPTION = "Model upscale plus optional ReferenceLatent/DifferentialDiffusion, Ultimate SD Upscale tiled refinement and wavelet color correction from the original image."
+    DESCRIPTION = "Model upscale and Ultimate SD Upscale refinement with optional seamless texture edges, wavelet color correction, ReferenceLatent and DifferentialDiffusion."
 
     def hiresfix(
         self,
@@ -176,7 +191,12 @@ class OnekoHiResFixTiled:
         detail_bias=0.35,
         color_correction="none",
         color_strength=1.0,
+        seamless_mode="off",
+        seamless_padding=128,
+        seamless_blend=64,
     ):
+        if seamless_mode not in ("off", "x", "y", "xy"):
+            raise ValueError("Invalid seamless_mode. Choose off, x, y or xy.")
         compression = int(vae.spacial_compression_encode())
         if compression == 16 and any(
             metadata.get("reference_latents")
@@ -190,7 +210,25 @@ class OnekoHiResFixTiled:
         alignment = math.lcm(8, compression)
         tile_width = math.ceil((tile_width + tile_padding) / alignment) * alignment - tile_padding
         tile_height = math.ceil((tile_height + tile_padding) / alignment) * alignment - tile_padding
-        upscaled_image = _first_output(ImageUpscaleWithModel.execute(upscale_model, image))
+        seamless = seamless_mode != "off"
+        if seamless:
+            axes = ("y" in seamless_mode, "x" in seamless_mode)
+            upscaled_image = _upscale_texture(upscale_model, image, axes, seamless_padding)
+            height, width = upscaled_image.shape[1:3]
+            pads = tuple(min(seamless_padding, size // 2) if active else 0
+                         for active, size in zip(axes, (height, width)))
+            canvas = _wrap_image(upscaled_image, pads, alignment)
+            positive = _texture_conditioning(positive, pads, (height, width), alignment)
+            negative = _texture_conditioning(negative, pads, (height, width), alignment)
+            # USDU crops reference_latents to the first region in each tile batch.
+            if batch_size > 1 and ((compression == 8 and use_reference_latent) or any(
+                meta.get("reference_latents") or "mask" in meta for cond in (positive, negative) for _, meta in cond
+            )):
+                logging.warning("Oneko HiResFix: sampling one tile at a time for aligned seamless references.")
+                batch_size = 1
+        else:
+            upscaled_image = _first_output(ImageUpscaleWithModel.execute(upscale_model, image))
+            canvas = upscaled_image
 
         work_model = model
         if use_differential_diffusion:
@@ -199,7 +237,7 @@ class OnekoHiResFixTiled:
         work_positive = positive
         full_image_reference = None
         if use_reference_latent:
-            latent = _first_output(VAEEncode().encode(vae, upscaled_image))
+            latent = _first_output(VAEEncode().encode(vae, canvas))
             if compression == 16:
                 # USDU crops references with a fixed factor 8 and only the first
                 # tile region. Attach our full-image reference after that crop.
@@ -222,7 +260,7 @@ class OnekoHiResFixTiled:
         try:
             final_image = _first_output(
                 usdu_node.upscale(
-                    upscaled_image,
+                    canvas,
                     work_model,
                     work_positive,
                     negative,
@@ -258,12 +296,97 @@ class OnekoHiResFixTiled:
                     "USDU still composites the decoded tiles with its pixel-space masks."
                 )
 
+        if seamless:
+            final_image = _fold_texture(final_image, (height, width), pads, seamless_blend)
+
         if color_correction == "wavelet" and color_strength != 0:
+            reference = image
+            if seamless:
+                # The five dilated wavelet filters reach 1+2+4+8+16 pixels.
+                # Pad before resizing the reference to preserve pixel alignment.
+                scale = height // image.size(1)
+                ref_pads = tuple(math.ceil(32 / scale) if active else 0 for active in axes)
+                reference = _wrap_image(image, ref_pads)
+                dy, dx = (p * scale for p in ref_pads)
+                final_image = _wrap_image(final_image, (dy, dx))
             final_image = _first_output(ColorTransfer.execute(
-                final_image, image, "wavelet", {"source_stats": "per_frame"}, color_strength,
+                final_image, reference, "wavelet", {"source_stats": "per_frame"}, color_strength,
             ))
+            if seamless:
+                final_image = final_image[:, dy:dy + height, dx:dx + width].contiguous()
 
         return (final_image, upscaled_image, seed)
+
+
+def _wrap_image(image, pads, alignment=1):
+    # USDU rounds its canvas to multiples of eight. Align the far edges
+    # without shifting the original or stretching non-periodic axes.
+    for dim, pad in enumerate(pads, start=1):
+        size = image.size(dim)
+        extra = -(size + 2 * pad) % alignment
+        if pad or extra:
+            idx = torch.arange(-pad, size + pad + extra, device=image.device)
+            image = image.index_select(dim, idx % size if pad else idx.clamp_max(size - 1))
+    return image
+
+
+def _texture_conditioning(conditioning, pads, sizes, alignment):
+    result = []
+    for embedding, metadata in conditioning:
+        meta = metadata.copy()
+        if "mask" in meta:
+            mask = F.interpolate(meta["mask"].unsqueeze(1), size=sizes, mode="bilinear", align_corners=False)
+            meta["mask"] = _wrap_image(mask.squeeze(1), pads, alignment)
+        if meta.get("reference_latents"):
+            # Only the factor-8 USDU reference path reaches here.
+            if any(n % 8 for n in (*sizes, *pads)):
+                raise ValueError("Seamless external references need dimensions and padding divisible by 8.")
+            refs = []
+            for ref in meta["reference_latents"]:
+                latent = ref.squeeze(2) if ref.ndim == 5 else ref
+                latent = F.interpolate(latent, size=tuple(n // 8 for n in sizes), mode="bilinear", align_corners=False)
+                latent = _wrap_image(latent.movedim(1, -1), tuple(p // 8 for p in pads)).movedim(-1, 1)
+                refs.append(latent.unsqueeze(2) if ref.ndim == 5 else latent)
+            meta["reference_latents"] = refs
+        if any(key in meta for key in ("area", "gligen", "control")):
+            logging.warning("Oneko HiResFix: spatial conditioning may shift on the extended seamless canvas. Use a mask for precise placement.")
+        result.append([embedding, meta])
+    return result
+
+
+def _upscale_texture(model, image, axes, padding):
+    scale = getattr(model, "scale", 1)
+    context = math.ceil(padding / (8 * scale)) * 8
+    py, px = (min(size, context) if active else 0 for active, size in zip(axes, image.shape[1:3]))
+    padded = _wrap_image(image, (py, px))
+    result = _first_output(ImageUpscaleWithModel.execute(model, padded))
+    scale, remainder = divmod(result.size(1), padded.size(1))
+    if not scale or remainder or result.size(2) != scale * padded.size(2):
+        raise ValueError("Seamless HiResFix needs an upscaler with an integer scale on both axes.")
+    y, x = py * scale, px * scale
+    return result[:, y:y + image.size(1) * scale, x:x + image.size(2) * scale].contiguous()
+
+
+def _fold_texture(image, sizes, pads, blend):
+    # Each edge occurs twice. Blend corresponding pixels, including the corners
+    # on the second axis, instead of blurring or mirroring the image itself.
+    for dim, (size, pad) in enumerate(zip(sizes, pads), start=1):
+        radius = min(pad, blend)
+        if not radius:
+            image = image.narrow(dim, pad, size)
+            continue
+        start = pad - radius
+        left = image.narrow(dim, start, 2 * radius)
+        right = image.narrow(dim, start + size, 2 * radius)
+        phase = (torch.arange(2 * radius, device=image.device) + 0.5) * (math.pi / (2 * radius))
+        weight = (0.5 - 0.5 * phase.cos()).to(image.dtype)
+        shape = [1] * image.ndim
+        shape[dim] = 2 * radius
+        overlap = torch.lerp(right, left, weight.reshape(shape))
+        image = torch.cat((overlap.narrow(dim, radius, radius),
+                           image.narrow(dim, pad + radius, size - 2 * radius),
+                           overlap.narrow(dim, 0, radius)), dim=dim)
+    return image.contiguous()
 
 
 def _first_output(value):

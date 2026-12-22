@@ -1,6 +1,144 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { migrateReferenceInputs, preserveReferenceRoles } from "../web/ollama_reference_roles.mjs";
+import { migrateReferenceInputs, preserveReferenceRoles, showReferenceHelp } from "../web/ollama_reference_roles.mjs";
+
+const roles = ["Motiv", "Hintergrund", "Style", "Szene", "Person", "Farbpalette",
+    "Licht", "Gesicht", "Pose", "Kleidung", "Kameraperspektive", "Bildaufbau"];
+
+function settingsNode(values) {
+    const widgets = Object.entries({ references: "2 Bilder", ...values }).map(([name, value]) => ({ name, value }));
+    const node = { widgets };
+    const fields = Object.fromEntries(widgets.map(widget => [widget.name, widget]));
+    preserveReferenceRoles(node, () => false);
+    function select(name, value) {
+        fields[name].value = value;
+        fields[name].callback(value);
+    }
+    return { fields, select, node };
+}
+
+test("sampling hints show the current values, interaction and defaults without changing the controls", () => {
+    const defaults = { temperature: 1, top_p: 0.95, top_k: 64 };
+    const { fields, select, node } = settingsNode(defaults);
+    for (const [name, value] of Object.entries(defaults)) {
+        assert.equal(fields[name].value, value);
+        assert.match(fields[name].tooltip, /Oneko-Standard/);
+    }
+    assert.match(fields.top_p.tooltip, /95 %/);
+    select("top_p", 0.8);
+    assert.match(fields.top_p.tooltip, /80 %/);
+    select("top_k", 1);
+    assert.match(fields.temperature.tooltip, /nur eine Wahl/);
+    assert.match(fields.top_p.tooltip, /keinen Spielraum/);
+    select("top_k", 0);
+    assert.match(fields.top_k.tooltip, /entfällt/);
+    assert.doesNotMatch(fields.temperature.tooltip, /nur eine Wahl/);
+    select("temperature", 0);
+    assert.match(fields.top_k.tooltip, /temperature 0/);
+    assert.match(fields.top_p.tooltip, /temperature 0/);
+    fields.temperature.value = 1.25;
+    fields.top_p.value = 1;
+    node.onConfigure();
+    assert.match(fields.temperature.tooltip, /1,25/);
+    assert.match(fields.top_p.tooltip, /entfällt/);
+    assert.equal(fields.top_k.value, 0);
+});
+
+test("profile and output affect the detail and fill hints, including after loading a workflow", () => {
+    const { fields, select, node } = settingsNode({
+        target_profile: "z_image", detail_level: "Ausführlich", output_mode: "Prompt", fill_mode: "Nur Vorgaben",
+        instruction: "", ollama_model: "my-model", ollama_url: "http://localhost:11434", context_length: "8192",
+        seed: 0, control_after_generate: "fixed", other_extension: "unchanged",
+    });
+    assert.match(fields.detail_level.tooltip, /110–170 Wörter/);
+    assert.match(fields.fill_mode.tooltip, /ohne Wirkung/);
+    select("target_profile", "illustrious");
+    assert.match(fields.detail_level.tooltip, /20–35 Tags/);
+    select("output_mode", "Präprompt");
+    assert.match(fields.detail_level.tooltip, /keine feste Wortzahl/);
+    assert.doesNotMatch(fields.fill_mode.tooltip, /ohne Wirkung/);
+    fields.output_mode.value = "Beides";
+    fields.detail_level.value = "Kompakt";
+    node.onConfigure();
+    assert.match(fields.detail_level.tooltip, /8–14 Tags/);
+    assert.match(fields.ollama_model.tooltip, /Vision/);
+    assert.match(fields.context_length.tooltip, /8192/);
+    assert.match(fields.ollama_url.tooltip, /Referenzbilder/);
+    assert.match(fields.seed.tooltip, /Bildgenerator/);
+    assert.match(fields.instruction.tooltip, /Vorrang/);
+    assert.equal(fields.other_extension.tooltip, undefined);
+    assert.equal(fields.other_extension.callback, undefined);
+});
+
+test("each role explains its features and use, without changing values or replacing callbacks", () => {
+    let calls = 0;
+    const rendered = [];
+    const widget = {
+        name: "references.role_1", value: "Motiv", tooltip: "Freie Rolle", widgetId: "id",
+        options: { values: [...roles] },
+        setNodeId(id) { rendered.push([id, this.tooltip]); },
+        callback(value, extra) {
+            assert.equal(this, widget);
+            assert.equal(value, this.value);
+            calls++;
+            return extra;
+        },
+    };
+    const other = { name: "references.role_2", value: "Hintergrund" };
+    const node = { id: 8, widgets: [{ name: "references" }, widget, other] };
+    preserveReferenceRoles(node, () => false);
+    assert.match(widget.tooltip, /Hauptmotiv/);
+    assert.match(other.tooltip, /Umgebung/);
+    const callback = widget.callback;
+    node.onConfigure();
+    assert.equal(widget.callback, callback);
+    for (const role of roles) {
+        widget.value = role;
+        assert.equal(widget.callback(role, 42), 42);
+        const [title, features, usage] = widget.tooltip.split("\n\n");
+        assert.equal(title, role);
+        assert.ok(features.trim() && usage.trim());
+        assert.deepEqual(rendered.at(-1), [node.id, widget.tooltip]);
+        assert.equal(widget.value, role);
+        assert.match(other.tooltip, /^Hintergrund/);
+    }
+    assert.equal(calls, roles.length);
+    assert.deepEqual(widget.options.values, roles);
+    widget.value = "Eigene Beschreibung";
+    node.onConfigure();
+    assert.equal(widget.tooltip, "Freie Rolle");
+});
+
+test("canvas hints belong only to the opening widget, even for identical options on other nodes", () => {
+    const menus = [];
+    const doc = { createElement: () => ({}), querySelectorAll: () => menus };
+    const menu = () => ({ ownerDocument: doc, matches: () => true });
+    const unrelated = menu();
+    menus.push(unrelated);
+    const combo = (name, value) => ({ name, value, type: "combo", onClick() {
+        const opened = menu();
+        menus.push(opened);
+        return opened;
+    } });
+    const role = combo("references.role_1", "Motiv");
+    const seedMode = combo("control_after_generate", "fixed");
+    const node = { widgets: [{ name: "references" }, role, seedMode] };
+    preserveReferenceRoles(node, () => false);
+    // A browser without Popover support uses the same descriptions as a native title.
+    function hover(menu, value, enabled = true) {
+        const item = { dataset: { value }, closest: () => menu, contains: () => false };
+        showReferenceHelp({ target: { closest: () => item } }, () => enabled);
+        return item.title;
+    }
+    const event = { e: { target: { ownerDocument: doc } } };
+    const own = role.onClick(event);
+    assert.match(hover(own, "Pose"), /Körperhaltung/);
+    assert.equal(hover(own, "Pose", false), undefined);
+    assert.equal(hover(own, "Eigene Rolle"), undefined);
+    assert.equal(hover(unrelated, "Pose"), undefined);
+    assert.match(hover(seedMode.onClick(event), "increment"), /Erhöht/);
+    assert.equal(hover(unrelated, "increment"), undefined);
+});
 
 test("resizing preserves roles by socket and loading restores the saved graph's values", () => {
     let activeCount = 2;
@@ -82,6 +220,10 @@ test("resizing preserves all surviving role and position pairs and the scene hei
     node.widgets[4].value = "Links";
     selector.value = 16;
     assert.equal(node.widgets.length, 33);
+    assert.match(node.widgets[1].tooltip, /^Person/);
+    assert.match(node.widgets[3].tooltip, /^Kleidung/);
+    assert.match(node.widgets[31].tooltip, /^Motiv/);
+    assert.match(node.widgets[32].tooltip, /^Automatisch/);
     assert.equal(node.widgets[32].label, "Position für Bild 16");
     selector.value = 2;
     assert.deepEqual(node.size, [640, 740]);

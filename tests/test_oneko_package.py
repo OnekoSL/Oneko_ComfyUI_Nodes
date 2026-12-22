@@ -16,7 +16,7 @@ from Oneko_ComfyUI_Nodes.tools.migrate_workflow import migrate_workflow
 
 
 def test_package_contracts_and_frontend_targets():
-    assert len(package.NODE_CLASS_MAPPINGS) == 50
+    assert len(package.NODE_CLASS_MAPPINGS) == 51
     assert package.NODE_CLASS_MAPPINGS.keys() == package.NODE_DISPLAY_NAME_MAPPINGS.keys()
     for name, cls in package.NODE_CLASS_MAPPINGS.items():
         assert name.startswith("Oneko")
@@ -31,12 +31,21 @@ def test_package_contracts_and_frontend_targets():
     assert set(package.NODE_CLASS_MAPPINGS) - set(mapping.values()) == {
         "OnekoAudioTrackSettings", "OnekoAudioTimelineMixer", "OnekoOllamaVerseMaker", "OnekoEmptyLatentAspectRatio",
         "OnekoDiTBlockNoisePatch", "OnekoOllamaHeroPortrait", "OnekoConditioningTokenRandomize",
-        "OnekoModelWeightRandomize", "OnekoOllamaReferencePrompt", "OnekoSaveImage",
+        "OnekoModelWeightRandomize", "OnekoOllamaReferencePrompt", "OnekoJSONView", "OnekoSaveImage",
     }
     frontend = "\n".join(f.read_text(encoding="utf-8") for f in (repo / "web").iterdir())
     assert "/oneko/ollama/models" in frontend
     assert "Nukun" not in frontend
     assert "/nukun/" not in frontend
+
+
+@pytest.mark.parametrize("text", ['  {"caption":"Grün\\nBlau","bbox":[-1,2,3,4]}\n', '[1, null]', '{"unfinished":', ''])
+def test_json_view_passes_original_text_to_preview_and_output(text):
+    node = package.NODE_CLASS_MAPPINGS["OnekoJSONView"]
+    assert node.GET_SCHEMA().is_output_node
+    result = node.execute(text)
+    assert result.ui == {"json_view": [text]}
+    assert result.result == (text,)
 
 
 @pytest.mark.parametrize("profile", ["invalid", "pony_v7_unknown", "illustrious_unknown"])

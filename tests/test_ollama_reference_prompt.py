@@ -338,6 +338,51 @@ def _notes(**changes):
     return {**values, **changes}
 
 
+def test_clothing_truncation_retries_only_that_image_with_compact_schema(offline):
+    refs = {"image_1": image(0), "role_1": "Pose",
+            "image_2": image(1), "role_2": "Person",
+            "image_3": image(2), "role_3": "Kleidung", "position_3": "Links",
+            "image_4": image(0), "role_4": "Style",
+            "image_5": image(1), "role_5": "Hintergrund"}
+    offline.side_effect = [
+        _response({"details": [{"seen_on": "hand", "attribute": "raised hand"}], "source_only": ""}),
+        _response({"face": "oval", "hair": "red"}),
+        {"done_reason": "length", "prompt_eval_count": 512, "message": {"content": '{"details":"partial'}},
+        _response({"details": "blue linen jacket", "source_only": ""}),
+        _response({"medium": "Watercolor", "rendering": "wet on wet"}),
+        _response({"details": "station", "source_only": ""}),
+        _response({"prompt": "A person in a blue linen jacket at the station.",
+                   **_notes(word_salad="A person waves at the station.", left="blue linen jacket",
+                            right="train", top="roof", bottom="platform")}),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        "Am Bahnhof", "vision", "anima", refs, seed=845520898635326, context_length="32768",
+        output_mode="Beides", fill_mode="Alle Felder ergänzen")
+    assert out.result[3] == "blue linen jacket"
+    assert offline.call_count == 7
+    _, _, first, retry, _, background, final = [call.args[1] for call in offline.call_args_list]
+    assert first["messages"][0]["images"] == retry["messages"][0]["images"]
+    assert retry["messages"][0]["content"] != first["messages"][0]["content"]
+    assert "Kleidung" in retry["messages"][0]["content"]
+    assert retry["options"] == {**first["options"], "num_predict": 3072}
+    assert retry["format"]["properties"]["source_only"]["enum"] == [""]
+    assert retry["format"]["properties"]["details"]["maxLength"] == 240
+    assert first["format"]["properties"]["details"]["maxLength"] == 768
+    assert background["format"] == first["format"]
+    assert "blue linen jacket" in final["messages"][-1]["content"]
+    assert "partial" not in final["messages"][-1]["content"]
+
+
+def test_repeated_truncation_identifies_reference_and_unloads_model(offline):
+    offline.return_value = {"done_reason": "length", "prompt_eval_count": 1024}
+    refs = {"image_3": image(2), "role_3": "Kleidung"}
+    with pytest.raises(RuntimeError, match=r"Bild 3 \(Kleidung\).*Tokenlimit"):
+        ref.OnekoOllamaReferencePrompt.execute("", "vision", "anima", refs, context_length="2048")
+    assert offline.call_count == 2
+    assert offline.call_args.args[1]["format"]["properties"]["source_only"]["enum"] == [""]
+    ref._unload_ollama_model.assert_called_once()
+
+
 def test_moss_checks_the_finished_sentence_without_repeating_image_analysis(offline):
     caption = 'A close-up shows one sign reading „Los!  Los!\nCafé_7“ in the snow.'
     offline.side_effect = [
@@ -488,8 +533,10 @@ def test_one_synthesis_for_all_active_fields_and_combined_references(offline, mo
     assert data["options"]["seed"] == 907
     assert set(data["format"]["properties"]) == set(result)
     assert set(data["format"]["required"]) == set(result)
+    assert data["format"]["properties"]["word_salad"]["maxLength"] == 480
     for name in ("left", "right", "style_anchor"):
         assert data["format"]["properties"][name]["minLength"] == 1
+        assert data["format"]["properties"][name]["maxLength"] == 240
         assert "minLength" not in ref.RESPONSE_FIELDS["preprompt"][name]
     msg = data["messages"][-1]
     assert "images" not in msg and text in msg["content"]
@@ -536,6 +583,71 @@ def test_truncated_combined_output_reuses_observations_and_matches_notes(offline
     ref._unload_ollama_model.assert_called_once()
 
 
+@pytest.mark.parametrize("fill_mode", ref.FILL_MODES)
+def test_truncated_preprompt_shortens_notes_without_repeating_vision(offline, fill_mode):
+    refs = {"image_1": image(1), "role_1": "Person", "position_1": "Links"}
+    notes = _notes(word_salad="One person at the station.", top="roof", bottom="platform", right="train")
+    offline.side_effect = [
+        _response({"face": "oval", "hair": "red"}),
+        {"done_reason": "length", "prompt_eval_count": 900, "message": {"content": '{"left":"unfinished'}},
+        _response(notes),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        "Eine Person am Bahnhof", "vision", "moss_image", refs, seed=121, context_length="32768",
+        output_mode="Präprompt", fill_mode=fill_mode).result
+    assert offline.call_count == 3
+    _, first, retry = [call.args[1] for call in offline.call_args_list]
+    assert retry["options"] == {**first["options"], "num_predict": 5200}
+    assert retry["messages"][-1]["content"].startswith(first["messages"][-1]["content"])
+    assert "two short sentences" in retry["messages"][-1]["content"]
+    assert "unfinished" not in retry["messages"][-1]["content"]
+    assert "maxLength" not in first["format"]["properties"]["word_salad"]
+    props = retry["format"]["properties"]
+    assert props["word_salad"]["maxLength"] == 768
+    assert props["left"]["minLength"] == 1 and props["left"]["maxLength"] == 320
+    assert out[3] == notes["left"]
+    if fill_mode == "Nur Vorgaben":
+        assert props["right"]["enum"] == [""]
+        assert out[4:] == ("", "", "")
+    else:
+        assert all(spec["minLength"] == 1 for spec in props.values())
+        assert out[4:] == ("train", "roof", "platform")
+
+
+def test_compact_notes_do_not_limit_requested_lettering(offline):
+    caption = 'A sign reads "Museum".'
+    offline.return_value = _response(_notes(word_salad=caption, left="", right=""))
+    ref.OnekoOllamaReferencePrompt.execute(caption, "text", "moss_image", {}, output_mode="Präprompt",
+                                          detail_level="Kompakt")
+    props = offline.call_args.args[1]["format"]["properties"]
+    assert "maxLength" not in props["word_salad"]
+    assert props["left"]["enum"] == [""]
+
+
+def test_compact_museum_output_uses_complete_sentence_at_json_limit(offline):
+    summary = "Two adults visit a museum. Left, one points to an exhibit."
+    complete = "Two adults visit a museum, the left visitor points and the right holds a brochure."
+    notes = _notes(left="pointing", right="brochure", prompt=summary.ljust(359, "x") + ",",
+                   word_salad=(complete + " The exhibit is ").ljust(480, "x"))
+    offline.return_value = _response(notes)
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        "Zwei Personen im Museum, links und rechts.", "test", "moss_image", {},
+        detail_level="Kompakt", output_mode="Beides").result
+    assert result[:2] == (complete, complete)
+    assert result[3:5] == ("pointing", "brochure")
+
+
+def test_compact_museum_prompt_preserves_the_two_regional_actions():
+    fields = _notes(prompt="A museum visitor".ljust(360, "x"),
+                    word_salad="Two adults visit a museum; both look at a sculpture.",
+                    left="The visitor in orange points at the sculpture.",
+                    right="The visitor in blue holds a brochure")
+    ref._finish_compact_moss_notes(fields, 360)
+    assert fields["prompt"] == (
+        "Two adults visit a museum. On the left, the visitor in orange points at the sculpture. "
+        "On the right, the visitor in blue holds a brochure.")
+
+
 def test_truncated_combined_output_never_returns_incomplete_notes(offline):
     offline.side_effect = [
         {"done": True, "done_reason": "length"},
@@ -546,6 +658,105 @@ def test_truncated_combined_output_never_returns_incomplete_notes(offline):
             "Bahnhof", "model", "anima", {}, output_mode="Beides", fill_mode="Alle Felder ergänzen")
     assert offline.call_count == 3
     ref._unload_ollama_model.assert_called_once()
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_museum_scene_keeps_portraits_outfits_and_gestures_together(offline, swap):
+    a, b = ("Rechts", "Links") if swap else ("Links", "Rechts")
+    refs = {}
+    for i, (role, side) in enumerate([("Pose", "Automatisch"), ("Person", b), ("Person", a),
+                                      ("Kleidung", a), ("Kleidung", b)], 1):
+        refs.update({f"image_{i}": image(i % 3), f"role_{i}": role, f"position_{i}": side})
+    poses = {"right": "stands upright", "left": "leans forward",
+             "gestures": [{"owner": "right", "gesture": "holds a brochure"},
+                          {"owner": "left", "gesture": "points at the exhibit"}]}
+    offline.side_effect = [
+        _response(poses),
+        _response({"face": "glasses", "hair": "gray"}),
+        _response({"face": "freckles", "hair": "brown"}),
+        _response({"details": "orange jacket", "source_only": ""}),
+        _response({"details": "blue coat", "source_only": ""}),
+        _response(_notes(word_salad="Two adults visit a museum.", left="pointing", right="standing")),
+    ]
+    ref.OnekoOllamaReferencePrompt.execute("Zwei Erwachsene im Museum.", "vision", "moss_image", refs,
+                                          output_mode="Präprompt", seed=421)
+    assert offline.call_count == 6
+    pose_request = offline.call_args_list[0].args[1]
+    assert pose_request["format"]["required"] == ["gestures", "left", "right"]
+    assert "Museum" not in pose_request["messages"][0]["content"]
+    text = offline.call_args.args[1]["messages"][-1]["content"]
+    observations, _ = json.JSONDecoder().raw_decode(text.split("observations:\n", 1)[1])
+    for location, hair, coat in [(a, "brown", "orange jacket"), (b, "gray", "blue coat")]:
+        pos = ref.POSITIONS[location]
+        group = {n["role"]: n["details"] for n in observations if n["placement"] == pos}
+        assert group["person"]["hair"] == hair
+        assert group["Kleidung"] == coat
+        expected = "leans forward; points at the exhibit" if pos == "left" else "stands upright; holds a brochure"
+        assert group["Pose"] == [expected]
+        assert f"Identity at {pos}" in text
+    assert "style_anchor" in offline.call_args.args[1]["format"]["properties"]
+
+
+def test_shared_pose_respects_fixed_override_and_empty_regions(offline):
+    frames = [("image_1", "Pose", image(0), None), ("image_2", "Person", image(1), "bottom"),
+              ("image_3", "Person", image(2), "top"), ("image_4", "Pose", image(0), "top")]
+    offline.side_effect = [
+        _response({"left": "incorrect axis", "right": ""}),
+        _response({"gestures": [], "top": "waves", "bottom": ""}),
+        _response({"face": "round", "hair": "brown"}),
+        _response({"face": "oval", "hair": "white"}),
+        _response({"source_only": "", "details": [{"seen_on": "hands", "attribute": "folded arms"}]}),
+    ]
+    notes = ref._observe_scene(frames, "", ref.DEFAULT_OLLAMA_URL, "vision", {})
+    assert offline.call_count == 5
+    assert offline.call_args_list[0].args[1]["format"]["required"] == ["gestures", "top", "bottom"]
+    assert [(n["placement"], n["details"]) for n in notes if n["role"] == "Pose"] == [
+        ("top", ["folded arms"])]
+    assert ref._note_requirements("", notes, "Nur Vorgaben") == (("top", "bottom"), ("left", "right"))
+
+
+def test_unknown_gesture_owner_retries_instead_of_guessing(offline):
+    offline.side_effect = [
+        _response({"left": "standing", "right": "sitting",
+                   "gestures": [{"owner": "center", "gesture": "holds the map"}]}),
+        _response({"left": "standing", "right": "sitting",
+                   "gestures": [{"owner": "right", "gesture": "holds the map"}]}),
+    ]
+    note = ref._observe_reference("image_1", "Pose", image(0), "", ref.DEFAULT_OLLAMA_URL, "vision",
+                                  {"seed": 421}, pose_positions=("left", "right"))
+    assert note["details"] == {"left": "standing", "right": "sitting; holds the map"}
+    assert offline.call_count == 2
+    assert "owner" in offline.call_args.args[1]["messages"][0]["content"]
+
+
+def test_pose_gestures_keep_their_owners_on_different_levels():
+    pose = {"top": "sitting", "bottom": "standing", "gestures": [
+        {"owner": "bottom", "gesture": "waves up"},
+        {"owner": "top", "gesture": "holds a book"},
+        {"owner": "bottom", "gesture": "waves up"},
+    ]}
+    stances, gestures = ref._read_poses(pose, ("top", "bottom"))
+    assert stances == {"top": "sitting", "bottom": "standing"}
+    assert gestures == {"waves up": ["bottom"], "holds a book": ["top"]}
+
+
+@pytest.mark.parametrize("confirmation, expected", [
+    (_response({"action_0": "left"}), {"left": "leaning; pointing", "right": "standing"}),
+    (_response({"action_0": "unclear"}), {"left": "leaning", "right": "standing"}),
+    ({"done_reason": "length"}, {"left": "leaning", "right": "standing"}),
+])
+def test_duplicate_action_triggers_one_owner_check(offline, confirmation, expected):
+    observed = {"left": "leaning", "right": "standing", "gestures": [
+        {"owner": "left", "gesture": "[ ]"}, {"owner": "left", "gesture": "Pointing"},
+        {"owner": "right", "gesture": "pointing."}]}
+    offline.side_effect = [_response(observed), confirmation]
+    note = ref._observe_reference("image_1", "Pose", image(0), "", ref.DEFAULT_OLLAMA_URL, "vision",
+                                  {"seed": 421}, pose_positions=("left", "right"))
+    assert note["details"] == expected
+    first, check = [c.args[1] for c in offline.call_args_list]
+    assert check["messages"][0]["images"] == first["messages"][0]["images"]
+    assert check["options"]["seed"] == 421
+    assert check["format"]["required"] == ["action_0"]
 
 
 def test_center_pose_and_clothes_share_their_subject_without_moving_other_figures():

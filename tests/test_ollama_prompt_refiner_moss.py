@@ -569,14 +569,58 @@ class MossOutputFormatTests(unittest.TestCase):
         self.assertEqual(len(json.loads(result[0])["items"]), 2)
         self.assertIn("Subject count changed", calls.call_args.args[2])
 
-    def test_layout_second_failure_returns_caption_or_raises_in_strict(self):
+    def test_layout_second_failure_preserves_json_or_raises_in_strict(self):
         for mode in ("continue", "adaptive"):
-            result, calls = self.generate("layout_json", [{}, {}], fallback_mode=mode)
-            self.assertEqual(result[0], "\n\n".join(result[3:6]))
-            self.assertIn("moss_format=caption fallback", result[2])
+            result, calls = self.generate("layout_json", [{}, {}], fallback_mode=mode, moss_negative="guide")
+            parsed = json.loads(result[0])
+            self.assertEqual(parsed["summary"]["caption"], "\n\n".join(result[3:6]))
+            self.assertEqual(parsed["bbox_format"], "yxyx")
+            self.assertEqual(parsed["bbox_coord_space"], "abs_centralized")
+            self.assertEqual(parsed["items"][0]["bbox"], [-512, -768, 512, 768])
+            self.assertEqual(parsed["items"][1]["text"], "Café, OPEN")
+            self.assertIn("bad anatomy", result[1])
+            self.assertIn("moss_format=layout_json fallback", result[2])
+            self.assertIn("nonempty items array", result[2])
             self.assertEqual(calls.call_count, 3)
         with self.assertRaisesRegex(RuntimeError, "layout_json failed"):
             self.generate("layout_json", [{}, {}], fallback_mode="strict")
+
+    def test_layout_fallback_discards_invalid_boxes_and_keeps_scene_and_outputs(self):
+        self.source = "Two people stand apart. On the left a woman waves. On the right a man reads."
+        self.caption = values(base_prompt="High-contrast watercolor.", foreground_prompt=self.source,
+                              background_prompt="Pine trees fill the background.")
+        bad = {"items": [{"label": "person", "caption": "Wrong.", "text": "", "bbox": [0, 0, 1200, 600]}]}
+        result, calls = self.generate("layout_json", [bad, bad], moss_width=800, moss_height=1200)
+        original, _ = self.generate("caption")
+        parsed = json.loads(result[0])
+        self.assertEqual(parsed["summary"]["caption"], original[0])
+        self.assertEqual(parsed["items"], [{"label": "scene", "caption": self.source,
+                                             "bbox": [-600, -400, 600, 400]}])
+        self.assertEqual(result[3:], original[3:])
+        self.assertIn("outside 800 x 1200", result[2])
+        self.assertEqual(calls.call_count, 3)
+
+    def test_layout_request_error_keeps_local_full_body_frame_and_reason(self):
+        self.source = "One woman stands wearing a coat."
+        self.caption = values(base_prompt="Full-body photo.", foreground_prompt=self.source,
+                              background_prompt="A winter forest.")
+        options = refine_kwargs(word_salad="Full-body photo.", left=self.source,
+                                style_anchor="", moss_format="layout_json")
+        with mock.patch.object(refiner, "_request_ollama", side_effect=[
+            json.dumps(self.caption), RuntimeError("layout request timed out")
+        ]) as calls:
+            result = refiner.OnekoOllamaPromptRefiner().refine(**options)
+        person, = json.loads(result[0])["items"]
+        self.assertEqual(person["label"], "person")
+        self.assertLess(person["bbox"][3], 0)
+        self.assertEqual(person["caption"], result[4])
+        self.assertIn("layout request timed out", result[2])
+        self.assertEqual(calls.call_count, 2)
+
+    def test_failed_tags_still_fall_back_to_caption(self):
+        result, _ = self.generate("tags", [{}, {}])
+        self.assertEqual(result[0], "\n\n".join(result[3:6]))
+        self.assertIn("moss_format=caption fallback", result[2])
 
     def test_cache_ignores_irrelevant_controls(self):
         change = refiner.OnekoOllamaPromptRefiner.IS_CHANGED

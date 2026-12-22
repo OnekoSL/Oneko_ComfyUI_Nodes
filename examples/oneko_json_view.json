@@ -1,0 +1,39 @@
+{
+  "id": "30c76d4b-b4a8-46a1-bcec-a09878417d0b",
+  "revision": 0,
+  "last_node_id": 2,
+  "last_link_id": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "PrimitiveStringMultiline",
+      "pos": [110, 180],
+      "size": [380, 320],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [{"name": "STRING", "type": "STRING", "links": [1]}],
+      "properties": {"Node name for S&R": "PrimitiveStringMultiline"},
+      "widgets_values": ["{\"summary\":{\"caption\":\"Ein schmaler Pfad zwischen Farnen und alten Steinmauern. Licht fällt durch die Baumkronen.\\n\\nIm Hintergrund ist ein Wasserfall zu sehen.\"},\"items\":[{\"label\":\"Steinmauer\",\"caption\":\"Moos auf verwitterten Steinen\",\"bbox\":[-298,-388,252,12]},{\"label\":\"Farn\",\"caption\":\"Grüne Farnwedel am rechten Wegrand\",\"bbox\":[123,4,356,470]},{\"label\":\"Wasserfall\",\"caption\":\"Wasser fällt über eine Felskante\",\"bbox\":[-280,45,120,190]}],\"bbox_coord_space\":\"abs_centralized\",\"bbox_format\":\"yxyx\"}"]
+    },
+    {
+      "id": 2,
+      "type": "OnekoJSONView",
+      "pos": [575, 180],
+      "size": [540, 480],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [{"name": "text", "type": "STRING", "link": 1}],
+      "outputs": [{"name": "text", "type": "STRING", "links": null}],
+      "properties": {"Node name for S&R": "OnekoJSONView"},
+      "widgets_values": []
+    }
+  ],
+  "links": [[1, 1, 0, 2, 0, "STRING"]],
+  "groups": [],
+  "config": {},
+  "extra": {"ds": {"scale": 1, "offset": [0, 0]}},
+  "version": 0.4
+}

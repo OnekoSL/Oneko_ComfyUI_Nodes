@@ -1,6 +1,187 @@
+import { settingHelp } from "./ollama_reference_help.mjs?v=1";
+
 const oldPeople = new Map([
     ["Person links", "Links"], ["Person mittig", "Mitte"], ["Person rechts", "Rechts"],
 ]);
+
+// Keep these explanations out of the serialized role values and the prompt sent to Ollama.
+const roleHelp = new Map([
+    ["Motiv", [
+        "Form, Aussehen, Material und markante Details des Hauptmotivs.",
+        "Wähle diese Rolle, wenn du zum Beispiel ein bestimmtes Motorrad in einer neuen Umgebung zeigen möchtest.",
+    ]],
+    ["Hintergrund", [
+        "Umgebung, Flächen und räumliche Tiefe hinter dem Motiv. Personen und Objekte im Vordergrund bleiben außen vor.",
+        "Setze deine eigene Figur zum Beispiel vor die Skyline aus der Vorlage.",
+    ]],
+    ["Style", [
+        "Bildmedium und Darstellungstechnik, etwa Linienführung, Pinselstrich oder fotografische Anmutung.",
+        "Gib einem neuen Motiv den Zeichenstil der Vorlage, ohne deren Figuren oder Schauplatz zu übernehmen.",
+    ]],
+    ["Szene", [
+        "Schauplatz, Handlung und räumliche Beziehungen zwischen den Beteiligten.",
+        "Stelle die Situation mit eigenen Figuren nach. Zum Beispiel reicht eine Figur der anderen am Bahnsteig einen Schirm.",
+    ]],
+    ["Person", [
+        "Gesicht und Haare der Hauptperson, ohne Kleidung und Pose.",
+        "Lege damit eine Figur fest. Wähle für ihre Kleidung und Pose dieselbe feste Position.",
+    ]],
+    ["Farbpalette", [
+        "Hauptfarben, Akzentfarben, Farbtöne und ihre ungefähren Anteile.",
+        "Übernimm etwa das tiefe Blau und die goldenen Akzente der Vorlage. Die Beleuchtung kannst du separat festlegen.",
+    ]],
+    ["Licht", [
+        "Lichtrichtung, Härte, Farbtemperatur, Glanzlichter und Schatten.",
+        "Übertrage zum Beispiel weiches Gegenlicht bei Sonnenuntergang auf ein neues Motiv.",
+    ]],
+    ["Gesicht", [
+        "Gesichtszüge und Haare der Hauptperson.",
+        "Gib einer bereits vorgesehenen Figur diese Merkmale, ohne eine weitere Person hinzuzufügen.",
+    ]],
+    ["Pose", [
+        "Körperhaltung, Blickrichtung, Gesten sowie die Stellung von Armen und Beinen.",
+        "Bei einem Gruppenfoto wählst du Automatisch und gibst den Porträts verschiedene feste Positionen. Eine einzelne Pose mit fester Position hat dort Vorrang.",
+    ]],
+    ["Kleidung", [
+        "Sichtbare Kleidungsstücke, Accessoires, Stoffe und Farben.",
+        "Gib deiner Figur das Outfit der Vorlage. Wähle dafür dieselbe feste Position wie bei „Person“.",
+    ]],
+    ["Kameraperspektive", [
+        "Blickwinkel, Kamerahöhe, Aufnahmeabstand, Objektivwirkung und Schärfentiefe.",
+        "Zeige dein Motiv aus demselben Blickwinkel, etwa als Nahaufnahme von unten.",
+    ]],
+    ["Bildaufbau", [
+        "Bildausschnitt, Anordnung, freie Flächen und die Verteilung von Vorder- und Hintergrund.",
+        "Übernimm die Komposition für andere Motive, etwa die Hauptfigur links und viel freien Platz rechts.",
+    ]],
+]);
+
+const refreshHelp = new WeakMap();
+const canvasMenus = new WeakMap();
+const relatedHelp = new Map([
+    ["temperature", ["top_p", "top_k"]],
+    ["top_k", ["temperature", "top_p"]],
+    ["target_profile", ["detail_level"]],
+    ["output_mode", ["detail_level", "fill_mode"]],
+]);
+
+function helpFor(node, name, value) {
+    if (/^references\.role_\d+$/.test(name)) {
+        const role = roleHelp.get(value);
+        return role && [value, ...role];
+    }
+    const key = /^references\.position_\d+$/.test(name) ? "position" : name;
+    return settingHelp(key, value, field => node?.widgets.find(w => w.name === field)?.value);
+}
+
+function installHelp(node, widget) {
+    const existing = refreshHelp.get(widget);
+    if (existing) return existing();
+    const { name, tooltip: fallback } = widget;
+    if (!/^references\.(role|position)_\d+$/.test(name) && !helpFor(node, name, widget.value)) return;
+    const refresh = () => {
+        const text = helpFor(node, name, widget.value)?.join("\n\n") ?? fallback;
+        if (widget.tooltip === text) return;
+        widget.tooltip = text;
+        // Vue Nodes caches the tooltip when the widget is registered.
+        if (widget.widgetId != null) widget.setNodeId?.(node.id);
+    };
+    refreshHelp.set(widget, refresh);
+    refresh();
+    if (name === "instruction" && widget.element) widget.element.title = widget.tooltip;
+    if (["instruction", "seed", "ollama_url"].includes(name)) return;
+
+    // Canvas menus lack a widget ID. Remember only menus opened by this node's own combos.
+    if (widget.type === "combo" && widget.onClick) {
+        const onClick = widget.onClick;
+        widget.onClick = function (...args) {
+            const doc = args[0]?.e?.target?.ownerDocument ?? document;
+            const before = new Set(doc.querySelectorAll(".litecontextmenu"));
+            const result = onClick.apply(this, args);
+            for (const menu of doc.querySelectorAll(".litecontextmenu")) {
+                if (!before.has(menu)) canvasMenus.set(menu, { node, name });
+            }
+            return result;
+        };
+    }
+    if (name === "ollama_model" || name === "references") return;
+    const callback = widget.callback;
+    widget.callback = function (...args) {
+        const result = callback?.apply(this, args);
+        refresh();
+        const affected = relatedHelp.get(name);
+        if (affected) {
+            for (const other of node.widgets) {
+                if (affected.includes(other.name)) refreshHelp.get(other)?.();
+            }
+        }
+        return result;
+    };
+}
+
+function menuOwner(menu, graph) {
+    if (menu.matches(".litecontextmenu")) return canvasMenus.get(menu);
+    if (!menu.id) return;
+    const button = menu.ownerDocument.querySelector(
+        `[data-node-type="OnekoOllamaReferencePrompt"] [role=combobox][aria-controls="${CSS.escape(menu.id)}"]`
+    );
+    if (!button) return;
+    const id = button.closest("[data-node-id]")?.dataset.nodeId;
+    const name = button.closest("[data-widget-name]")?.dataset.widgetName;
+    return { node: graph?.getNodeById(id), name };
+}
+
+// Canvas and Vue use different menus. Neither exposes per-option tooltips.
+export function showReferenceHelp(event, enabled, graph) {
+    const item = event.target.closest?.(".litemenu-entry, [role=option]");
+    if (!item || item.contains(event.relatedTarget)) return;
+    const menu = item.closest(".litecontextmenu, [role=listbox]");
+    if (!menu) return;
+    const owner = menuOwner(menu, graph);
+    if (!owner || !enabled()) return;
+    const value = item.dataset.value ?? item.getAttribute("aria-label");
+    const help = helpFor(owner.node, owner.name, value);
+    if (!help) return;
+
+    const doc = menu.ownerDocument;
+    const tip = doc.createElement("div");
+    if (!tip.showPopover) {
+        item.title = help.join("\n\n");
+        return;
+    }
+    // Keep the tip in the menu's lifetime, but outside its clipping and zoom.
+    tip.popover = "manual";
+    tip.setAttribute("role", "tooltip");
+    tip.style.cssText = `
+        position: fixed; inset: auto; margin: 0; pointer-events: none; box-sizing: border-box;
+        width: min(330px, 94vw); padding: 12px 14px; white-space: normal; text-align: left;
+        font: 14px/1.45 system-ui, sans-serif; color: var(--foreground, #eee);
+        background: var(--comfy-menu-bg, #252525); border: 1px solid var(--border-color, #666);
+        border-radius: 8px; box-shadow: 0 4px 16px #0005;`;
+    const heading = doc.createElement("strong");
+    heading.textContent = help[0];
+    heading.style.cssText = "display: block; margin-bottom: 4px";
+    const usage = doc.createElement("div");
+    usage.textContent = help[2];
+    usage.style.marginTop = "8px";
+    tip.append(heading, help[1], usage);
+    menu.append(tip);
+    tip.showPopover();
+    const box = menu.getBoundingClientRect();
+    const row = item.getBoundingClientRect();
+    const { width, height } = tip.getBoundingClientRect();
+    const right = box.right + 10;
+    let x = right + width <= innerWidth ? right : box.left - width - 10;
+    let y = row.top + (row.height - height) / 2;
+    if (x < 0) {
+        // On small screens keep the hovered row visible.
+        x = (innerWidth - width) / 2;
+        y = row.top > height + 10 ? row.top - height - 8 : row.bottom + 8;
+    }
+    tip.style.left = Math.max(6, x) + "px";
+    tip.style.top = Math.max(6, Math.min(y, innerHeight - height - 6)) + "px";
+    item.addEventListener("pointerleave", () => tip.remove(), { once: true });
+}
 
 // Older graphs stored one widget per image between the count and the seed.
 // Expand them before LiteGraph can mistake the next role or seed for a position.
@@ -47,8 +228,9 @@ function labelReferences(node, restoreRoles = false) {
         const position = /^references\.position_(\d+)$/.exec(widget.name);
         if (position) widget.label = `Position für Bild ${position[1]}`;
         const role = /^references\.role_(\d+)$/.exec(widget.name);
+        if (role) widget.label = `Rolle für Bild ${role[1]}`;
+        installHelp(node, widget);
         if (!role) continue;
-        widget.label = `Rolle für Bild ${role[1]}`;
         // While the graph is loading, a rebuilt widget can still hold another field's value.
         // Only add a legacy choice after the saved values have been restored.
         const choices = widget.options?.values;

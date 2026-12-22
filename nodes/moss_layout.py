@@ -262,6 +262,25 @@ def _plan_single(items, caption, source, parts, width, height, notes):
     return caption
 
 
+def fallback_layout(caption, width, height, literals, foreground, frame):
+    """Keep the scene intact when no model-proposed object positions can be trusted."""
+    canvas = [0, 0, width, height]
+    detail = foreground if foreground and foreground in caption else caption
+    items = [{
+        "label": "person" if frame else "scene",
+        "caption": detail,
+        "text": "",
+        "bbox": frame or canvas,
+    }]
+    items.extend(
+        {"label": "text", "caption": "Visible lettering.", "text": literal, "bbox": canvas}
+        for literal in literals
+    )
+    # The only specific placement here is the locally computed full-body frame.
+    # Keep the complete caption and skip the model-draft person regrouping.
+    return compile_layout({"items": items}, caption, width, height, literals, source="")
+
+
 def compile_layout(data, caption, width, height, literals=(), *, source=None, parts=(), notes=None):
     """Validate all draft boxes before applying single-person framing and encoding."""
     _validate_canvas(width, height)

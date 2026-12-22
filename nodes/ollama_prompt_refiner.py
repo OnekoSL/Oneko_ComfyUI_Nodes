@@ -9,7 +9,7 @@ from .anima_details import clarify_boot_height, frame_full_body, full_body_tags,
 from .anima_prose import split_source_prose
 from .anima_tags import clean_generated_tags, validate_anima_counts
 from .moss_caption import deduplicate_caption, refine_figure
-from .moss_layout import LAYOUT_SCHEMA, compile_layout, full_body_frame, layout_instructions
+from .moss_layout import LAYOUT_SCHEMA, compile_layout, fallback_layout, full_body_frame, layout_instructions
 from .moss_subject import MOSS_QUOTED_PATTERN, has_uncounted_people, person_counts as _person_counts
 from .moss_tags import TAG_INSTRUCTIONS, TAG_SCHEMA, compile_tags, guide_negative
 
@@ -5481,6 +5481,13 @@ def _format_moss_result(
     detail = f"MOSS {output_format} failed: {problem.strip()}"
     if _normalize_fallback_mode(fallback_mode) == "strict":
         raise RuntimeError(detail)
+    if layout:
+        positive = fallback_layout(caption, width, height, literals, rest[2], frame)
+        placement = "full-body frame" if frame else "full scene"
+        return _append_pipeline_report(
+            (positive, negative, *rest),
+            f"moss_format=layout_json fallback ({width}x{height}, {placement}). {detail}",
+        )
     return _append_pipeline_report((caption, negative, *rest), f"moss_format=caption fallback. {detail}")
 
 
@@ -5654,7 +5661,7 @@ class OnekoOllamaPromptRefiner:
                 ),
                 "moss_format": (
                     MOSS_FORMATS,
-                    {"default": "caption", "tooltip": "MOSS only. Tags and experimental layout_json use an extra Ollama pass for positive. The split outputs retain the natural caption."},
+                    {"default": "caption", "tooltip": "MOSS only. Tags and experimental layout_json use an extra Ollama pass for positive. If layout planning fails, adaptive and continue return simplified layout JSON. Check report for details. The split outputs retain the natural caption."},
                 ),
                 "moss_negative": (
                     MOSS_NEGATIVES,

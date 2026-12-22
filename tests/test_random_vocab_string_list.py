@@ -131,6 +131,28 @@ class MultiVocabShuffleBagTests(unittest.TestCase):
         )
 
 
+class VocabResourceTests(unittest.TestCase):
+    def test_sfx_lists_are_selectable_and_produce_individual_phrases(self):
+        node = vocab.OnekoRandomVocabStringList()
+        choices = node.INPUT_TYPES()["required"]["vocab_file"][0]
+        for name in (
+            "acoustic_modifiers", "ambiences", "animals", "fantasy_scifi",
+            "footsteps_clothing", "machines_vehicles", "medieval_combat",
+            "nature", "objects_doors",
+        ):
+            label = f"resources/sfx_{name}.csv"
+            with self.subTest(label=label):
+                self.assertIn(label, choices)
+                phrase, = node.generate(label, 1, 0)
+                self.assertTrue(phrase)
+                self.assertNotIn("\n", phrase)
+
+    def test_anima_index_yields_individual_tags_without_the_header(self):
+        tags = vocab._load_words("resources/Anima2B_Artist_Index_59k.txt")
+        self.assertEqual(len(tags), 59676)
+        self.assertTrue(all(tag.startswith("@") and "\n" not in tag for tag in tags))
+
+
 class VisualArtStylesResourceTests(unittest.TestCase):
     RESOURCE_LABEL = "resources/visual_art_styles.csv"
     REPRESENTATIVE_STYLES = {

@@ -1,6 +1,6 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
-import { preserveReferenceRoles } from "./ollama_reference_roles.mjs?v=3";
+import { preserveReferenceRoles, showReferenceHelp } from "./ollama_reference_roles.mjs?v=5";
 
 const TARGET_NODES = [
     {
@@ -158,6 +158,10 @@ function setupNode(node, config) {
 
 app.registerExtension({
     name: "Oneko.OllamaModelSelect",
+    setup() {
+        const enabled = () => app.ui.settings.getSettingValue("Comfy.EnableTooltips") !== false;
+        document.addEventListener("pointerover", event => showReferenceHelp(event, enabled, app.canvas?.graph));
+    },
     nodeCreated(node) {
         const config = targetConfigForInstance(node);
         if (config) {

@@ -1,6 +1,6 @@
-# Node-Katalog: Oneko 0.5.0
+# Node-Katalog: Oneko 0.6.0
 
-Der aktuelle Quellstand enthält 50 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
+Der aktuelle Quellstand enthält 51 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
 ## Modellkompatibilität aller Nodes
 
@@ -60,6 +60,7 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 | ACE Song Timeline Conditioning | Benötigt den ACE-Step-1.5-Textencoder und passendes Basis-`CONDITIONING` mit Audio-Codes. |
 | Audio Timeline Mixer 5, Audio Track Settings, Audio Timeline Mixer | Arbeiten mit Mono-/Stereo-`AUDIO`. Audio Track Settings liefert die Spurpakete für den modularen Audio Timeline Mixer. |
 | Incrementing Int to String | Formatiert Zahlen und Strings unabhängig vom Modell. |
+| JSON View | Zeigt JSON aus einem `STRING` als aufklappbaren Baum an. Benötigt kein Modell. |
 
 ## Oneko/01 Loaders
 
@@ -232,6 +233,10 @@ Pixel Anchored Remaster richtet Pixel- und Latentgrößen nach dem verwendeten V
 
 HiResFix Tiled bietet zusätzlich `color_correction=wavelet` und `color_strength` (0–1, Vorgabe 1). Die Korrektur läuft einmal nach dem Zusammensetzen aller Tiles und verwendet das ursprüngliche Eingabebild als Farbreferenz. Grobe Farben und Helligkeit werden angeglichen, die feinen Details des verfeinerten Bilds bleiben erhalten. Nur der erste Ausgang `image` wird korrigiert; `upscaled_image` bleibt das reine Upscaler-Ergebnis. `none` ist die Vorgabe für neue und ältere Workflows, Stärke 0 ist neutral. Benötigt ComfyUI 0.47.0 oder neuer. Der zusätzliche Farbschritt verarbeitet jeweils ein vollständiges Ausgabebild und ist nicht gekachelt.
 
+**Wiederholbare Texturen mit HiResFix Tiled.** `seamless_mode` steht standardmäßig auf `off`. Mit `x` passen linker und rechter Rand zusammen, mit `y` oberer und unterer, mit `xy` beide Paare. Der Upscaler erhält Kontext vom gegenüberliegenden Rand. Für USDU kommen je Seite `seamless_padding` Ausgabepixel hinzu (Vorgabe 128, höchstens die halbe Achsenlänge). Das Ergebnis wird über `seamless_blend` Pixel je Seite weich verbunden (Vorgabe 64, begrenzt auf den verfügbaren Rand). Auch Wavelet berücksichtigt die gewählten Achsen. Beide Bildausgänge behalten die Zielgröße. Nur der erste enthält die USDU-Verfeinerung und Überblendung.
+
+Die erweiterte Fläche kann zusätzliche Tiles und mehr Speicher benötigen. Bei Masken oder Faktor-8-Referenzen verarbeitet USDU jeweils eine Kachel, damit die Zuordnung stimmt. Externe Faktor-8-Referenzen benötigen durch 8 teilbare Bildmaße und Randbreiten. Bei ControlNet, GLIGEN und räumlichen Bereichen kann sich die Zuordnung verschieben. [Praxisbeispiel und Nahtkontrolle](../examples/README.md#moss-hiresfix-tiled).
+
 ## Oneko/07 Video/Wan 2.2
 
 | Node-ID | Anzeigename | Ausgänge |
@@ -303,3 +308,6 @@ Für einen ersten Anima-Vergleich eignen sich `blocks = 4-7`, `noise_type = gaus
 | Node-ID | Anzeigename | Ausgänge |
 |---|---|---|
 | `OnekoIncrementingIntString` | [Incrementing Int to String (Oneko)](../nodes/incrementing_int_string.py) | `STRING, INT, INT` |
+| `OnekoJSONView` | [JSON View (Oneko)](../nodes/json_view.py) | `STRING` |
+
+Verbinde beim **Ollama Prompt Refiner** für MOSS mit `moss_format=layout_json` den Ausgang `positive` mit `text`. Nach dem Ausführen kannst du `summary` einklappen und unter `items` einzelne Motive mit ihrer Caption und `bbox` öffnen. **Original** zeigt den Eingabetext. **Kopieren** und der Ausgang `text` liefern in beiden Ansichten den unveränderten Text. Bei ungültigem JSON erscheint der Text mit einem Fehlerhinweis. [Beispiel ohne Modell](../examples/oneko_json_view.json)
