@@ -8,6 +8,7 @@ from copy import deepcopy
 from comfy_api.latest import io
 
 from . import hero_file_browser  # Registers the original-file picker route during ComfyUI startup.
+from . import krea2_prompt as krea2
 from .hero_document import hero_document_fingerprint, hero_filename_name, load_hero_document
 from .hero_portrait_compose import ART_STYLES, build_portrait_plan, compile_portrait
 from .ollama_prompt_refiner import (
@@ -67,6 +68,11 @@ PROMPT_FORMATS = {
     "Natürliche Sprache": "Write natural-language visual descriptions at the requested prompt_detail level. The program places the selected style first, followed by subject, pose, framing, background and light. No model-specific score tags or weighting syntax.",
     "Tags": "Write comma-separated visual tags at the requested prompt_detail level. Use specific descriptive phrases rather than sentences. No prose explanation or model-specific score tags.",
 }
+for variant in krea2.VARIANTS:
+    PROMPT_FORMATS[f"Krea 2 {variant}"] = (
+        "Subject first. Describe each supplied fact once, in natural language. Keep a single composition, "
+        "exact colors, positions, equipment, markings and legible text. No headings or tags."
+    )
 PROMPT_DETAILS = {
     "Kompakt": "Translate each source field briefly and directly, preserving every fact. Keep simple attributes and scene descriptions concise.",
     "Ausführlich": (
@@ -140,6 +146,10 @@ def _numeric_literals(text):
 
 def _expand_descriptions(plan, task, result, request):
     """Keep factual anchors local and give scene prose its own focused request."""
+    if task["prompt_format"]["selection"].startswith("Krea 2 "):
+        # The first pass already translates and develops each field. Appending
+        # a second paraphrase would repeat scars, gestures and clothing.
+        return result["translations"], ""
     if task["prompt_detail"]["selection"] == "Kompakt":
         return result["translations"], ""
     omitted = set(result["omitted_fact_ids"])
@@ -359,6 +369,8 @@ class OnekoOllamaHeroPortrait(io.ComfyNode):
             "Describe each field independently at the requested prompt_detail level without inventing objects or dropping the pose/background. "
             + PROMPT_DETAILS[prompt_detail]
         )
+        if prompt_format.startswith("Krea 2 "):
+            task["operation"] += " " + PROMPT_FORMATS[prompt_format] + " Translate ordinary equipment names, including color adjectives."
         plan = build_portrait_plan(hero, task)
         prompt = json.dumps({
             "task": task, "hero_reference_data": hero, "source_fields": plan["fields"],

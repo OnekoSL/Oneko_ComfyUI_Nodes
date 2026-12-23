@@ -2,6 +2,15 @@
 
 ## Noch nicht veröffentlicht
 
+## 0.7.0 — 2026-12-23
+
+Die Sammlung enthält weiterhin **51 Nodes**. Starte ComfyUI nach dem Update neu und lade den Browser-Tab neu.
+
+- **Ollama Prompt Refiner** beschreibt für Krea 2 zuerst das Motiv. Fünf Detailstufen ersetzen die feste Wortvorgabe. Die Node prüft erkannte Aufschriften, einfache Mengen und Positionen. **Turbo** lässt `negative` standardmäßig leer. Für explizite Ausschlüsse bei RAW wähle `krea2_variant=RAW`. [Hinweise für bestehende Workflows](docs/MIGRATION.md#krea-2-ab-version-070)
+- **Ollama Reference Prompt** unterstützt dieselben Detailstufen und berücksichtigt Motiv und Bildaufbau je nach Referenzrolle. **Vision Captioner** liefert im Modus `krea2` die Bildbeschreibung auch als `text_seed`. **Hero Portrait** bietet die Promptformen **Krea 2 Turbo** und **Krea 2 RAW**. [Bedienung und Beispiel](docs/NODE_KATALOG.md#krea-2-mit-ollama)
+- **DiT Block Noise** unterstützt die Hauptblöcke von Krea 2 RAW und Turbo. **Model Weight Randomize** kann das frühe, mittlere oder späte Drittel der Hauptblöcke auswählen.
+- **Bildvorschau** kann beim Laden eines Workflows, beim Tabwechsel oder nach einer Neuverbindung die fehlende PNG-Vorschau aus abgeschlossenen Aufträgen wiederherstellen. Das gilt für Workflows mit Oneko-Nodes, genau einer Core-Node `SaveImage` und einem festen Dateipräfix aus `BetterString`.
+
 ## 0.6.0 — 2026-12-22
 
 Mit **JSON View (Oneko)** enthält das Paket 51 Nodes. Nach dem Update ComfyUI neu starten und die Browserseite neu laden.

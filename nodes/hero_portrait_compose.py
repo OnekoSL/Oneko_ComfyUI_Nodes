@@ -322,6 +322,13 @@ def build_portrait_plan(hero, task):
                     fixed_translations[identifier] = resolved["translation"]
                 elif not resolved["note"]:
                     fix(identifier, value, _EQUIPMENT_EN)
+                    if (language == "English" and _selection(task, "prompt_format", "").startswith("Krea 2 ")
+                            and identifier not in fixed_translations):
+                        color, _, item = _text(value).casefold().partition(" ")
+                        garment = _EQUIPMENT_EN.get(item, {"mantel": "coat", "umhang": "cloak"}.get(item))
+                        stem = re.sub(r"e[rnms]?$", "", color)
+                        if garment and stem in _COLORS_EN:
+                            fixed_translations[identifier] = f"{_COLORS_EN[stem]} {garment}"
     for name in ("pose", "background", "additional_details"):
         add(name, task.get(name))
     return {
@@ -359,7 +366,10 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
     style = _selection(task, "art_style", "Fantasy-Illustration")
     # Establish the visual medium before character/inventory details. These
     # descriptive phrases also work with encoders that ignore prompt weights.
-    parts = [_ART_STYLE[style][language_index]]
+    prompt_format = _selection(task, "prompt_format", "Natürliche Sprache")
+    is_krea = prompt_format.startswith("Krea 2 ")
+    medium = _ART_STYLE[style][language_index]
+    parts = [] if is_krea else [medium]
     hint = plan.get("species_hint", {}).get(language, "") if "identity" not in omitted else ""
     for key in used_facts:
         parts.append(localized[key])
@@ -367,7 +377,11 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
             parts.append(hint)
     if used_equipment:
         label = "Kleidung und Ausrüstung" if language == "German" else "Clothing and equipment"
-        parts.append(f"{label}: " + ", ".join(localized[key] for key in used_equipment))
+        if is_krea:
+            label = "Die Figur trägt " if language == "German" else "Visible attire and equipment include "
+        else:
+            label += ": "
+        parts.append(label + ", ".join(localized[key] for key in used_equipment))
     elif _selection(task, "equipment_mode", "Sichtbare Ausrüstung") == "Ohne Ausrüstung":
         parts.append("Schlichte angemessene Kleidung" if language == "German" else "Simple appropriate clothing")
     if "pose" in plan["fields"]:
@@ -388,7 +402,10 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
     elif style == "Eigene Vorgabe":
         parts.append("Charakterillustration" if language == "German" else "Character illustration")
     parts.append(embellishment)
-    positive = _join_fragments(parts, _selection(task, "prompt_format", "Natürliche Sprache") == "Tags")
+    if is_krea:
+        parts.append(medium)
+        parts = list(dict.fromkeys(part.strip().rstrip(".") for part in parts if part))
+    positive = _join_fragments(parts, prompt_format == "Tags")
     negative = "mehrfach dargestellte Figur, Collage, Wasserzeichen" if language == "German" else "duplicate character, collage, watermark"
     if _selection(task, "framing", "Bis zum Bauch") == "Ganzer Körper":
         negative += ", abgeschnittene Füße" if language == "German" else ", cropped feet"
@@ -396,7 +413,11 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
     if style_negative:
         negative += ", " + style_negative
     report = f"{len(used_facts)} Charakterangaben und {len(used_equipment)} Inventareinträge übernommen. Bildausschnitt und Blickwinkel lokal festgelegt. Bildstil: {style} (lokal)."
-    if style_negative:
+    if prompt_format == "Krea 2 Turbo":
+        negative = ""
+    if is_krea:
+        report += f" {prompt_format}, Motiv zuerst."
+    elif style_negative:
         report += " Stilbeschreibung am Promptanfang; passende Stilausschlüsse im Negativ-Prompt."
     if "pose" in plan["fields"]:
         report += " Pose übernommen."

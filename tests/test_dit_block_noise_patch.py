@@ -12,6 +12,7 @@ from comfy.conds import CONDRegular
 from comfy.ldm.anima.model import Anima
 from comfy.ldm.aura.mmdit import MMDiT as AuraFlowDiT
 from comfy.ldm.cosmos.predict2 import MiniTrainDIT
+from comfy.ldm.krea2.model import SingleStreamDiT
 from comfy.ldm.moss_image import model as moss_core
 from comfy.model_patcher import ModelPatcher, create_model_options_clone
 from comfy.patcher_extension import WrappersMP
@@ -551,6 +552,115 @@ def test_native_anima_restores_block_hooks_after_failure(anima_model):
     assert [block._forward_hooks for block in diffusion.blocks] == hooks
     torch.testing.assert_close(run_anima(anima_model), baseline, rtol=0, atol=0)
     assert not torch.equal(run_anima(patched), baseline)
+
+
+@pytest.fixture
+def krea2_model(request):
+    # Native Krea 2 including attention, reference packing and block dispatch.
+    with torch.random.fork_rng(devices=[]), torch.no_grad():
+        torch.manual_seed(123)
+        diffusion = SingleStreamDiT(
+            features=32, tdim=16, txtdim=16, heads=2, kvheads=1, multiplier=2,
+            layers=getattr(request, "param", 3), patch=2, channels=16, txtlayers=2, txtheads=1, txtkvheads=1,
+            dtype=torch.float32, operations=torch.nn,
+        )
+        for name, param in diffusion.named_parameters():
+            if name.endswith((".lin", ".scale")):
+                param.zero_()
+    cpu = torch.device("cpu")
+    return ModelPatcher(ModelHost(diffusion), load_device=cpu, offload_device=cpu)
+
+
+def run_krea2(patcher, sigma=0.5, references=False, temporal=False):
+    x = torch.linspace(-0.75, 1.2, 2 * 16 * 5 * 7).reshape(2, 16, 5, 7)
+    if temporal:
+        x = x.unsqueeze(2)
+    context = torch.linspace(-0.6, 0.5, 2 * 5 * 32).reshape(2, 5, 32)
+    options = runtime_options(patcher, sigma)["transformer_options"]
+    before = options.copy()
+    output = patcher.get_model_object("diffusion_model")(
+        x, torch.full((2,), sigma), context, transformer_options=options,
+        ref_latents=[torch.ones(1, 16, 4, 6), x] if references else None,
+        ref_latents_method="index_timestep_zero" if references else None,
+    )
+    assert options == before
+    assert output.shape == x.shape
+    assert torch.isfinite(output).all()
+    return output
+
+
+@torch.inference_mode()
+def test_krea2_noise_only_changes_target_grid_between_blocks(krea2_model):
+    diffusion = krea2_model.model.diffusion_model
+    observed = []
+
+    def observe(_module, args):
+        observed.append(args[0].clone())
+
+    with diffusion.blocks[2].register_forward_pre_hook(observe):
+        baseline = run_krea2(krea2_model, references=True, temporal=True)
+        patched = noise_patch(krea2_model, blocks="1", noise_type="violet", noise_strength=0.008)
+        with patch.object(dit_noise, "generate_oneko_noise_for_tensor",
+                          wraps=dit_noise.generate_oneko_noise_for_tensor) as generate:
+            output = run_krea2(patched, references=True, temporal=True)
+    assert generate.call_count == 1
+    assert generate.call_args.args[0].shape == (2, 32, 3, 4)
+    native, changed = observed
+    assert native.shape[1] == 5 + 12 + 6 + 12
+    assert torch.equal(native[:, :5], changed[:, :5])
+    assert not torch.equal(native[:, 5:17], changed[:, 5:17])
+    assert torch.equal(native[:, 17:], changed[:, 17:])
+    assert not torch.equal(baseline, output)
+
+
+@pytest.mark.parametrize("krea2_model", [28], indirect=True)
+@torch.inference_mode()
+def test_krea2_all_blocks_seed_window_and_cleanup(krea2_model):
+    baseline = run_krea2(krea2_model)
+    assert torch.equal(run_krea2(noise_patch(krea2_model, noise_strength=0)), baseline)
+    patched = noise_patch(krea2_model, blocks="all", noise_type="violet", noise_strength=0.008,
+                          seed=206585571052960, start_percent=0.25, end_percent=0.75)
+    blocks = krea2_model.model.diffusion_model.blocks
+    hooks = [b._forward_hooks.copy() for b in blocks]
+    with patch.object(dit_noise, "generate_oneko_noise_for_tensor", side_effect=RuntimeError("noise failed")):
+        with pytest.raises(RuntimeError, match="noise failed"):
+            run_krea2(patched)
+    assert [b._forward_hooks for b in blocks] == hooks
+    with patch.object(dit_noise, "generate_oneko_noise_for_tensor",
+                      wraps=dit_noise.generate_oneko_noise_for_tensor) as generate:
+        result = run_krea2(patched)
+    assert generate.call_count == len(blocks)
+    assert not torch.equal(result, baseline)
+    assert torch.equal(run_krea2(patched), result)
+    assert not torch.equal(run_krea2(noise_patch(krea2_model, noise_type="violet", noise_strength=0.008)), result)
+    assert torch.equal(run_krea2(patched, 0.9), run_krea2(krea2_model, 0.9))
+    assert torch.equal(run_krea2(krea2_model), baseline)
+    with pytest.raises(ValueError, match="0-27"):
+        noise_patch(krea2_model, blocks="28")
+
+
+@torch.inference_mode()
+def test_krea2_nested_forward_and_existing_patches(krea2_model):
+    baseline = run_krea2(krea2_model)
+    observed = []
+    nested = []
+
+    def observe(inputs):
+        observed.append(inputs["img"].shape[1])
+        return inputs
+
+    def run_original_once(_module, _args):
+        hook.remove()
+        nested.append(run_krea2(krea2_model))
+
+    patched = noise_patch(krea2_model, blocks="0-1")
+    patched.set_model_post_input_patch(observe)
+    with krea2_model.model.diffusion_model.blocks[0].register_forward_pre_hook(run_original_once) as hook:
+        output = run_krea2(patched)
+    assert observed == [12]
+    assert torch.equal(nested[0], baseline)
+    assert not torch.equal(output, baseline)
+    assert torch.equal(run_krea2(patched), output)
 
 
 @pytest.mark.parametrize("architecture", ["unet", "flux", "lookalike"])

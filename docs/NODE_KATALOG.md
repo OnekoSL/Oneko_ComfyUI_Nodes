@@ -1,4 +1,4 @@
-# Node-Katalog: Oneko 0.6.0
+# Node-Katalog: Oneko 0.7.0
 
 Der aktuelle Quellstand enthält 51 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
@@ -37,7 +37,7 @@ Die hier geprüfte 5D-Korrektur ist eine separate lokale Änderung am ComfyUI-Co
 | HiResFix Tiled | Benötigt ein passendes Bildmodell, Conditioning, VAE, `UPSCALE_MODEL` und Ultimate SD Upscale. Bildläufe sind für MOSS-Image und lokal für Anima belegt. Für Faktor-16-VAEs werden externe `reference_latents` abgewiesen. Die optionale interne Referenz ist standardmäßig aus. |
 | Pixel Anchored Remaster | Benötigt ein passendes Bildmodell, Conditioning und VAE. Verwendet gekacheltes VAE-Encoding/-Decoding und Core-Sampling. Faktor 8 und 16 wurden auf CPU geprüft, ein MOSS-Image-GPU-Lauf ist dokumentiert. Die optionale Referenz ist standardmäßig an. |
 | UNet Block Noise Patch, DiT Block Noise | Verlangen die jeweilige Modellarchitektur. Die Übersicht enthält die unterstützten Modellfamilien und Beispiele. [Block Noise nach Modellarchitektur](../README.md#block-noise-nach-modellarchitektur) |
-| Model Weight Randomize | Greift über den Core-ModelPatcher auf Gewichtsmatrizen und Faltungskernel des Diffusionsmodells zu. Wählbare Blockgruppen gibt es für Core-UNets (etwa Pony XL und SDXL) sowie für Anima und MOSS-Image. |
+| Model Weight Randomize | Greift über den Core-ModelPatcher auf Gewichtsmatrizen und Faltungskernel des Diffusionsmodells zu. Wählbare Blockgruppen gibt es für Core-UNets (etwa Pony XL und SDXL) sowie für Anima, Krea 2 und MOSS-Image. |
 
 Der CPU-Test mit dem Core bestätigte das Raster von `auto` für SD 1.5, SD 2.x, SDXL, SD3, AuraFlow, Anima, MOSS-Image, FLUX.1/2/3, Krea 2, Qwen-Image und Z-Image. Für Anima, Krea 2 und Qwen-Image wurde dabei die Form `B,C,1,H,W` erzeugt. [Latent-Implementierung](../nodes/empty_latent_aspect_ratio.py)
 
@@ -91,7 +91,19 @@ Der **Ollama Hero Portrait** erzeugt aus einem Helden-Software-XML oder einer Te
 
 Die Zahlenprüfung akzeptiert Dezimalpunkt und Dezimalkomma. Übersetzungen sind für die ausgewählten Inventareinträge erforderlich. Fehlt für einen ausgewählten Eintrag nach der einmaligen Reparatur weiterhin eine brauchbare Übersetzung, verwendet die Node eine vorhandene feste Übersetzung oder die unveränderte Quellbezeichnung. Sie nennt die Inventar-ID im `report`. Ungültige Quelldokumente und Pflichtangaben, die auch die Reparatur nicht behebt, lösen weiterhin einen Fehler aus.
 
-Die Stilvorgabe steht am Promptanfang und verwendet dieselbe Definition im Ollama-Brief und in der Ausgabe. **Fantasy-Illustration** beschreibt eine malerische Fantasy-Buchillustration mit Pinselstruktur und speziesgerechten Proportionen; passende Stilausschlüsse ergänzen den Negativ-Prompt. **Anime**, **Comic** und **Eigene Vorgabe** werden nicht durch pauschale Anime-Ausschlüsse beschränkt. Die sichtbare Stilwirkung bleibt vom Bildmodell und der nachgeschalteten Pipeline abhängig.
+Bei **Krea 2 Turbo** und **Krea 2 RAW** beginnt der Porträt-Prompt mit der Figur. Bei den übrigen Promptformen steht die Stilvorgabe am Promptanfang. **Fantasy-Illustration** beschreibt eine malerische Fantasy-Buchillustration mit Pinselstruktur und speziesgerechten Proportionen. **Anime**, **Comic** und **Eigene Vorgabe** werden nicht durch pauschale Anime-Ausschlüsse beschränkt. Die sichtbare Stilwirkung bleibt vom Bildmodell und der nachgeschalteten Pipeline abhängig.
+
+### Krea 2 mit Ollama
+
+Im **Prompt Refiner** erzeugt `target_profile=krea2` eine englische Bildbeschreibung. Als Startpunkt eignen sich `krea2_variant=Turbo`, `krea2_detail=Automatisch` und ausgeschaltetes `krea2_thinking`. Turbo lässt `negative` leer. Bei RAW kann das Textmodell ausdrückliche Ausschlüsse übernehmen. Die Auswahl betrifft den Prompt und wechselt kein Bildmodell.
+
+Beispiel für `word_salad` mit einer wörtlichen Aufschrift
+
+> Zweifarbiger Siebdruck auf weißem Grund. Links stehen zwei rote Füchse. Rechts steht ein weißes Schild mit der Aufschrift "WALD_07".
+
+Prüfe in `positive`, ob beide Füchse links stehen und das Schild rechts exakt "WALD_07" trägt. Der Refiner prüft Aufschriften und einfache Mengen- und Positionsangaben. Diese Prüfungen erkennen nur einen Teil möglicher Fehler. Die Stufen **Kompakt** (40–80 Wörter), **Normal** (80–150), **Ausführlich** (150–230) und **Sehr ausführlich** (230–350) sind Richtwerte. Einfache Motive dürfen kürzer bleiben.
+
+**Reference Prompt** bietet dieselben Detailstufen für `krea2`. Nutze die Rolle **Szene** für den gesamten Bildaufbau und **Motiv** für das Hauptmotiv. Im **Vision Captioner** liefert `caption_mode=krea2` die Beschreibung auch als `text_seed` für den Refiner. **Hero Portrait** bietet beide Varianten unter **Promptform** an.
 
 Der integrierte **Datei-Cycler** bietet dieselben Frontend-Modi wie der Modell-Cycler, einschließlich `increment-wrap`, Dateifilter und **Aufträge pro Datei**. Er arbeitet mit XML-/TXT-Originaldateien im ausgewählten Ordner. `fixed` ist der kompatible Standard. Die Dateiliste wird vorab geladen; jeder erfolgreich eingereihte Auftrag zählt einzeln. Der Wiederholungswert ermöglicht mehrere Modelle pro Held. Bestehende Eingänge, Ausgänge und gespeicherte Widgetpositionen bleiben erhalten; die zusätzlichen UI-Einstellungen werden als Node-Eigenschaften gespeichert. [Bedienung](../examples/README.md#ollama-hero-portrait).
 
@@ -295,11 +307,13 @@ Model Weight Randomize sitzt im `MODEL`-Pfad vor dem Sampler. Bei `strength=0` g
 
 `block_group` beschränkt den Eingriff bei UNet-Modellen auf `input_blocks`, `middle_block` oder `output_blocks`. Mit `all` verwenden auch bestehende Workflows sämtliche unterstützten Gewichte. Der [Blockvergleich bei Stärke 0,040](../examples/oneko_model_weight_block_comparison.json) führt die drei Gruppen mit demselben Prompt, denselben Seeds und derselben Sigma-Folge aus. Jede Ausgabe trägt den Namen ihrer Blockgruppe.
 
-Bei Anima und MOSS-Image wählen `early_dit_blocks`, `middle_dit_blocks` und `late_dit_blocks` je ein Drittel des Haupt-Transformers in Ausführungsreihenfolge. Die Grenzen folgen der Blockzahl des geladenen Modells. Der Anima-LLM-Adapter und der MOSS-Text-Embedder liegen außerhalb dieser Gruppen. In den beiden Beispielworkflows steht die Gruppe auf `late_dit_blocks`. Beide Stärken starten bei null, damit sich jeweils ein Eingriff mit derselben Referenz vergleichen lässt. [Anima](../examples/oneko_anima_randomize.json) · [MOSS-Image](../examples/oneko_moss_randomize.json)
+Bei Anima, Krea 2 und MOSS-Image wählen `early_dit_blocks`, `middle_dit_blocks` und `late_dit_blocks` je ein Drittel des Haupt-Transformers in Ausführungsreihenfolge. Die Grenzen folgen der Blockzahl des geladenen Modells. Bei Krea 2 mit 28 Blöcken sind das `0-8`, `9-17` und `18-27`. Die Krea-Textfusion, der Anima-LLM-Adapter und der MOSS-Text-Embedder liegen außerhalb dieser Gruppen. In den beiden Beispielworkflows steht die Gruppe auf `late_dit_blocks`. Beide Stärken starten bei null, damit sich jeweils ein Eingriff mit derselben Referenz vergleichen lässt. [Anima](../examples/oneko_anima_randomize.json) · [MOSS-Image](../examples/oneko_moss_randomize.json)
 
 UNet Block Noise prüft das tatsächliche Diffusionsmodell und unterstützt Core `UNetModel`, etwa SD1/SD2/SDXL. MOSS/DiT werden von der UNet-Node vor dem Setzen der Hooks mit einem klaren Fehler abgewiesen.
 
-DiT Block Noise unterstützt Anima, MOSS und AuraFlow (Pony V7). Die nullbasierte Blockauswahl akzeptiert `all`, einzelne Indizes, Bereiche wie `15-30` und eine leere Auswahl. Bei Anima folgen die Indizes der Reihenfolge der Transformer-Blöcke. AuraFlow zählt zuerst die Doppelblöcke, dann die Einzelblöcke. Der Node erzeugt Rauschen auf den Zielbildmerkmalen nach den ausgewählten, ausgeführten Blöcken. Noise-Typ, Seed und Denoising-Zeitfenster gelten für alle drei Architekturen. Stärke `0` lässt die Merkmale unverändert. [Beispiel und Einstellungen](../examples/README.md#moss-dit-block-noise).
+DiT Block Noise unterstützt Anima, Krea 2, MOSS und AuraFlow (Pony V7). Die nullbasierte Blockauswahl akzeptiert `all`, einzelne Indizes, Bereiche wie `15-20` und eine leere Auswahl. Bei Anima und Krea 2 folgen die Indizes der Reihenfolge der Hauptblöcke. AuraFlow zählt zuerst die Doppelblöcke, dann die Einzelblöcke. Der Node erzeugt Rauschen auf den Zielbildmerkmalen nach den ausgewählten, ausgeführten Blöcken. Noise-Typ, Seed und Denoising-Zeitfenster gelten für alle vier Architekturen. Stärke `0` lässt die Merkmale unverändert. [Beispiel und Einstellungen](../examples/README.md#moss-dit-block-noise).
+
+**Krea 2 RAW und Turbo** verwenden im Core `SingleStreamDiT`. Der Node bestimmt die Größe des Zielbildrasters aus dem Latent und der Patchgröße. Text und angehängte Referenzbilder erhalten kein direktes Rauschen. Zum Vergleichen den Sampler-Seed und den Block-Noise-Seed auf `fixed` setzen und dasselbe Modell laden. Mit `blocks=all`, `noise_type=violet`, `start_percent=0` und `end_percent=1` zuerst `noise_strength=0` und dann `0.008` ausprobieren. Für einen Versuch nur mit den letzten zehn Blöcken `18-27` wählen. Diese Werte dienen dem Vergleich. Die Bildwirkung hängt vom Checkpoint ab.
 
 Für einen ersten Anima-Vergleich eignen sich `blocks = 4-7`, `noise_type = gaussian` und `noise_strength = 0.05`. Verwende für den Vergleich mit Stärke `0` denselben Seed.
 

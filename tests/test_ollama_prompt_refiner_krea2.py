@@ -49,8 +49,8 @@ class Krea2PromptProfileTests(unittest.TestCase):
         instructions = refiner._target_profile_instructions("krea2", 430).lower()
         for term in ("natural english", "quantity", "shape", "material", "texture", "spatial relationships"):
             self.assertIn(term, instructions)
-        for target in ("300 to 360", "55 to 70", "140 to 165", "105 to 125"):
-            self.assertIn(target, instructions)
+        self.assertNotIn("300 to 360", instructions)
+        self.assertIn("never pad", instructions)
         self.assertIn("quote its exact content", instructions)
         self.assertIn("must begin exactly", instructions)
         candidate_context = refiner._build_candidate_context(
@@ -89,10 +89,9 @@ class Krea2PromptProfileTests(unittest.TestCase):
 
     def test_short_valid_sections_are_not_padded_to_target_minimums(self):
         positive, _negative, _report, base, foreground, background = self.result()
-        self.assertLessEqual(refiner._word_count(base), refiner.KREA2_BASE_WORD_RANGE[1])
-        self.assertLessEqual(refiner._word_count(foreground), refiner.KREA2_FOREGROUND_WORD_RANGE[1])
-        self.assertLessEqual(refiner._word_count(background), refiner.KREA2_BACKGROUND_WORD_RANGE[1])
-        self.assertLess(refiner._word_count(positive), refiner.KREA2_POSITIVE_WORD_RANGE[0])
+        self.assertEqual(foreground, self.values()["foreground_prompt"].removeprefix("foreground_prompt: "))
+        self.assertEqual(background, self.values()["background_prompt"].removeprefix("background_prompt: "))
+        self.assertLess(len(positive.split()), 140)
 
     def test_controls_and_field_labels_are_removed_but_visible_text_survives(self):
         positive = self.result()[0]
@@ -120,10 +119,8 @@ class Krea2PromptProfileTests(unittest.TestCase):
         self.assertTrue(positive.startswith("One red fox"))
         self.assertIn('"The image shows OPEN"', positive)
 
-    def test_negative_baseline_is_added(self):
-        negative = self.result()[1]
-        for term in ("bad anatomy", "bad hands", "duplicate subject", "distorted geometry", "unreadable text", "watermark"):
-            self.assertIn(term, negative)
+    def test_no_generic_negative_baseline_is_added(self):
+        self.assertEqual(self.result()[1], "bad anatomy")
 
     def test_local_fallback_remains_krea2_specific(self):
         positive, negative, report, base, foreground, background = refiner._local_fallback_result(
@@ -136,11 +133,12 @@ class Krea2PromptProfileTests(unittest.TestCase):
         self.assertTrue(positive.startswith(foreground))
         self.assertEqual(base, "soft watercolor style")
         self.assertEqual(positive, refiner._join_positive_parts("krea2", base, foreground, background))
-        self.assertIn("distorted geometry", negative)
+        self.assertEqual(negative, "")
         self.assertIn("stage=local", report.lower())
         self.assertIn("fallback_mode=adaptive", report.lower())
         self.assertNotIn("score_", positive.lower())
-        self.assertLess(refiner._word_count(positive), refiner.KREA2_POSITIVE_WORD_RANGE[0])
+        self.assertEqual(foreground, "one red fox snow pine trees wooden sign")
+        self.assertEqual(background, "")
 
     def test_node_interface_keeps_existing_outputs_first(self):
         self.assertEqual(refiner.OnekoOllamaPromptRefiner.RETURN_NAMES[:6], refiner.OUTPUT_KEYS)

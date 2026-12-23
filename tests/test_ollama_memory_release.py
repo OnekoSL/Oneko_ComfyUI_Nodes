@@ -272,6 +272,7 @@ class OllamaMemoryReleaseTests(unittest.TestCase):
                     0.9,
                     430,
                     30,
+                    krea2_variant="RAW",
                 ),
                 result,
             )

@@ -8,6 +8,7 @@ from comfy_api.latest import io
 from comfy_execution.graph_utils import ExecutionBlocker
 from PIL import ImageColor
 
+from . import krea2_prompt as krea2
 from .anima_details import clarify_boot_height, frame_full_body, full_body_tags, missing_details
 from .anima_tags import validate_anima_counts
 from .moss_caption import deduplicate_caption, refine_figure
@@ -19,6 +20,8 @@ from .ollama_prompt_refiner import (
     SPATIAL_INPUT_KEYS,
     TARGET_PROFILES,
     _anima_base_prompt_from_provided,
+    _krea2_literals,
+    _validate_krea2_scene,
     _moss_visible_literals,
     _normalize_generate_url,
     _ollama_model_capabilities,
@@ -69,6 +72,8 @@ ATTRIBUTE_ROLES = {"Farbpalette", "Licht", "Pose", "Kameraperspektive", "Bildauf
 PORTRAIT_ROLES = {"Person", "Gesicht"}
 PERSON_DETAILS = {"Gesicht": "facial features", "Kleidung": "clothes and accessories", "Pose": "pose and gesture"}
 NOTE_DETAIL = {
+    "Automatisch": "Use only the detail needed for the scene. Never pad the notes.",
+    "Normal": "Keep the scene description focused and use short regional phrases.",
     "Kompakt": "Keep word_salad to one or two sentences. Use one short phrase per other field. "
                "State each action once. Do not summarize the scene again.",
     "Ausführlich": "Use concise, specific visual descriptions. Keep each regional note to one short phrase or sentence.",
@@ -167,7 +172,7 @@ PROFILE_STYLE = {
              "placement and action before describing the setting and light.",
     "wan2_2_video": "Wan 2.2: write one continuous shot. Establish the opening frame, describe the subject's "
                     "motion and camera behavior over time, and end with the resulting composition.",
-    "krea2": "Krea 2: use neutral, subject-first photographic prose with concrete framing, materials and light.",
+    "krea2": "Krea 2: " + krea2.CAPTION,
     "moss_image": "MOSS-Image: write complete English sentences. Open with the medium, style, framing and "
                   "viewpoint, then give the precise number and positions of the main subjects. Introduce each "
                   "person once and use pronouns for later actions. Tie appearance, "
@@ -198,6 +203,12 @@ DETAIL_GUIDANCE = {
                 "Each tag should add an independently renderable detail.",
     },
 }
+
+
+DETAIL_GUIDANCE.update({
+    "Automatisch": {"prose": krea2.DETAILS["Automatisch"], "tags": "Include only relevant visual tags."},
+    "Normal": {"prose": krea2.DETAILS["Normal"], "tags": "Aim for 15–20 distinct visual tags."},
+})
 
 
 def _default_role(number):
@@ -302,7 +313,7 @@ def _opening_sentence(prompt):
 
 
 def _observe_reference(label, role, frame, instruction, ollama_url, model, options, placement=None,
-                       *, pose_positions=()):
+                       *, pose_positions=(), krea_scene=False):
     note = {"image": label, "role": role}
     focus = ROLE_GUIDANCE.get(role)
     if focus:
@@ -370,6 +381,20 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
             "and features replaced by the written scene. Leave source_only empty or give up to three short "
             "labels for excluded elements. Transcribe words only if requested and clearly legible. "
         ) + (focus or "Describe the features the role asks for, including exact shapes and colors where relevant.")
+    if krea_scene and role == "Motiv":
+        observation = (
+            "Describe the visible subjects in short factual English sentences in details. Count each group "
+            "separately. Describe the viewer's left first, then the right. State the exact number, color, "
+            "shape and position of each group. Preserve spacing. Include only visible facts. Leave source_only "
+            "empty. Do not invent text or scenery. " + focus
+        )
+    elif krea_scene and role == "Szene":
+        observation = (
+            "Describe the entire visible scene in details, including all subjects across the full width "
+            "of the image. Scan left, center and right before answering. Write a single short English "
+            "paragraph with each subject's count, shape, color, position and action, their relative "
+            "placement and the setting. Do not infer hidden objects. Leave source_only empty."
+        )
     image, _, _ = _image_to_base64_jpeg(frame)
     # Small vision models sometimes describe the requested scene instead of the photograph.
     # Presets already define the evidence to extract. Keep scene context for custom roles.
@@ -402,7 +427,7 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
     return note
 
 
-def _observe_scene(frames, instruction, url, model, options):
+def _observe_scene(frames, instruction, url, model, options, *, krea_scene=False):
     # Read all destinations first. A shared pose can be wired before the portraits.
     positions = {pos for _, role, _, pos in frames if pos and role in PORTRAIT_ROLES}
     fixed_poses = {pos for _, role, _, pos in frames if role == "Pose" and pos}
@@ -411,7 +436,7 @@ def _observe_scene(frames, instruction, url, model, options):
     for label, role, frame, placement in frames:
         shared = role == "Pose" and not placement and len(destinations) > 1
         note = _observe_reference(label, role, frame, instruction, url, model, options, placement,
-                                  pose_positions=destinations if shared else ())
+                                  pose_positions=destinations if shared else (), krea_scene=krea_scene)
         if shared:
             for position, pose in note["details"].items():
                 if pose and position not in fixed_poses:
@@ -483,7 +508,7 @@ def _note_requirements(instruction, notes, fill_mode):
 def _scene_message(instruction, notes, target_profile, guidance, output_mode="Prompt", fill_mode="Nur Vorgaben",
                    detail_level=DEFAULT_DETAIL):
     parts = []
-    if target_profile in ("moss_image", "anima"):
+    if target_profile in ("moss_image", "anima", "krea2"):
         parts.append("Compose one continuous frame. Keep the requested subject count and positions. "
                      "Merge details of the same subject across references and regions. Do not duplicate "
                      "subjects, introduce people into an empty scene or create extra views or panels.")
@@ -491,7 +516,7 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
         parts.append("Keep the count consistent in tags and prose. Retain the requested clothing, footwear, "
                      "accessories, colors, materials and camera angle in every active output. For full-body "
                      "views of a standing person leave space above the head and below both feet.")
-    if target_profile == "moss_image":
+    if target_profile in ("moss_image", "krea2"):
         parts.append("Keep requested visible text in quotation marks on its intended surface, including its "
                      "original language, spelling, spacing, punctuation and line breaks. Preserve it in each "
                      "active output (finished prompt and/or scene notes).")
@@ -525,6 +550,12 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
         if output_mode == "Beides":
             parts.append("The finished prompt and the six notes must describe exactly the same composition.")
     if notes:
+        if target_profile == "krea2":
+            parts.append(
+                "Use only facts present in the observations or written scene. Keep every relevant subject. "
+                "Never infer extra spatial relationships, textures or lighting. If the user asks for only "
+                "specific attributes, stop after those, even when much shorter than the detail guidance."
+            )
         parts.extend((
             "Use each reference only for its assigned role. Positions are from the viewer's perspective. "
             "Keep each person's features with that person. A palette, style or pose adds no new subject. "
@@ -534,7 +565,7 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
         if any(n["role"] == "Farbpalette" for n in notes):
             parts.append("Replace palette references with actual colors. Name each color together with its subject and position.")
     if instruction:
-        priority = "Preserve" if target_profile in ("moss_image", "anima") else "Lead with"
+        priority = "Preserve" if target_profile in ("moss_image", "anima", "krea2") else "Lead with"
         parts.append(
             f"The following scene is authoritative, even if written as fragments. {priority} the requested "
             "subjects, what each is doing and how they interact. Preserve the count, who does what to whom, "
@@ -701,6 +732,8 @@ def _finish_scene(result, target_profile, instruction, one_sentence, *, constrai
             prompt = prompt[len(heading):].lstrip()
         if target_profile == "anima":
             prompt = _finish_anima_prompt(prompt, instruction, one_sentence or constrained)
+        if target_profile == "krea2":
+            prompt = krea2.normalize(prompt, _krea2_literals(instruction))
         if one_sentence:
             prompt = _opening_sentence(prompt)
         if not prompt:
@@ -712,6 +745,8 @@ def _finish_scene(result, target_profile, instruction, one_sentence, *, constrai
             if not (one_sentence or constrained):
                 prompt = refine_figure(instruction, prompt)
             _validate_moss_visible_text(prompt, instruction)
+        if target_profile == "krea2":
+            _validate_krea2_scene(prompt, instruction)
         fields["prompt"] = prompt
     if "word_salad" in fields:
         if target_profile in ("moss_image", "anima"):
@@ -719,6 +754,12 @@ def _finish_scene(result, target_profile, instruction, one_sentence, *, constrai
         if target_profile == "moss_image":
             fields["word_salad"] = deduplicate_caption(fields["word_salad"], instruction)
             _validate_moss_visible_text("\n".join(fields[key] for key in REFINER_KEYS), instruction)
+        if target_profile == "krea2":
+            literals = _krea2_literals(instruction)
+            for key in REFINER_KEYS:
+                if key != "style_anchor":
+                    fields[key] = krea2.normalize(fields[key], literals)
+            _validate_krea2_scene("\n".join(fields[key] for key in REFINER_KEYS), instruction)
         if target_profile == "anima":
             validate_anima_counts(fields["style_anchor"], fields["word_salad"], "", instruction)
     if target_profile == "anima" and not (one_sentence or constrained):
@@ -928,19 +969,21 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
         options = {"seed": seed, "temperature": temperature, "top_p": top_p, "top_k": top_k,
                    "num_ctx": int(context_length)}
         prompt_format = "tags" if target_profile in TAG_PROFILES else "prose"
-        brief = MOSS_QUOTED_PATTERN.sub(" ", instruction) if target_profile in ("moss_image", "anima") else instruction
+        brief = MOSS_QUOTED_PATTERN.sub(" ", instruction) if target_profile in ("moss_image", "anima", "krea2") else instruction
         requested_length = bool(LENGTH_REQUEST.search(brief))
         sentence_request = ONE_SENTENCE.search(brief)
         one_sentence = bool(sentence_request and not re.search(
             r"(?:mehr als|mindestens|nicht nur|more than|at least|not just)\s*$",
             brief[:sentence_request.start()], re.IGNORECASE))
         guidance = DETAIL_GUIDANCE[detail_level][prompt_format]
+        if target_profile == "krea2":
+            guidance = krea2.DETAILS[detail_level] + " No padding. Shorter is fine."
         max_chars = None
         if requested_length:
             guidance = "Follow the length and format specified in the requested scene exactly."
             if one_sentence:
                 guidance += " Put all required subjects, positions and visual facts in the opening sentence."
-        elif detail_level == "Kompakt" and output_mode != "Präprompt":
+        elif detail_level == "Kompakt" and output_mode != "Präprompt" and target_profile != "krea2":
             max_chars = 360 if prompt_format == "prose" else 280
             if target_profile == "moss_image":
                 max_chars += sum(len(text) + 2 for text in _moss_visible_literals(instruction))
@@ -973,8 +1016,15 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
             def finish(value):
                 if compact_notes and target_profile == "moss_image":
                     _finish_compact_moss_notes(value, max_chars)
-                return _finish_scene(value, target_profile, instruction, one_sentence,
-                                     constrained=bool(requested_length or max_chars))
+                result = _finish_scene(value, target_profile, instruction, one_sentence,
+                                       constrained=bool(requested_length or max_chars))
+                if (target_profile == "krea2" and len(notes) == 1 and notes[0]["role"] in ("Motiv", "Szene")
+                        and not notes[0].get("placement") and not instruction):
+                    if isinstance(result, str) or "prompt" in result:
+                        krea2.validate(result if isinstance(result, str) else result["prompt"], notes[0]["details"])
+                    if isinstance(result, dict) and "word_salad" in result:
+                        krea2.validate("\n".join(result[key] for key in REFINER_KEYS), notes[0]["details"])
+                return result
 
             result = _chat_text(ollama_url, ollama_model, request, field,
                                 {**options, "num_predict": 1400 if field == "prompt" else 2600},
@@ -984,7 +1034,8 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
             return {"prompt": result} if field == "prompt" else result
 
         try:
-            notes = _observe_scene(frames, instruction, ollama_url, ollama_model, options)
+            notes = _observe_scene(frames, instruction, ollama_url, ollama_model, options,
+                                   krea_scene=target_profile == "krea2")
             try:
                 values = compose(output_mode, notes)
             except _CombinedResponseTruncated:

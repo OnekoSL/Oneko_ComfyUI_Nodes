@@ -1,5 +1,13 @@
 # Validierungsstand
 
+## Release 0.7.0 — 23.12.2026
+
+Unter ComfyUI 0.49.3 bestanden im CPU-Modus **2.019 Python-Tests und 123 Untertests**. Zusätzlich bestanden **96 JavaScript-Tests**. Zwei Tests für symbolische Links wurden unter Windows wegen fehlender Berechtigungen übersprungen.
+
+Die [Tests für Krea-2-Prompts](../tests/test_krea2_captions.py) prüfen unter anderem Aufschriften, Mengen, Positionen, Reparaturversuche und die Ausgabe für Turbo und RAW. Die [Block-Noise-Tests](../tests/test_dit_block_noise_patch.py) prüfen an einem kleinen Krea-2-Modell die Bild- und Referenzbereiche, Seeds, Zeitfenster und vorhandene Patches.
+
+Bei separaten lokalen Ollama-Läufen mit Gemma 4 E4B, DreamFast Qwen3 8B und DarkIdol Llama 3.1 8B blieben zwei Füchse links, ein Schild rechts und die Aufschrift `WALD_07` erhalten. Gemma erkannte nach Anpassung der Bildanweisung in beiden Referenzrollen zwei rote Quadrate links und einen blauen Kreis rechts. Diese Stichproben prüfen die erzeugten Texte. Ein Rendervergleich mit Krea 2 war nicht Teil der Prüfung.
+
 ## Release 0.6.0 — 22.12.2026
 
 Der isolierte Release-Stand mit 51 Nodes bestand unter ComfyUI 0.49.3 im CPU-Modus **1.996 Python-Tests und 123 Untertests**. Zusätzlich bestanden **96 JavaScript-Tests**. Zwei Windows-Tests für symbolische Links wurden wegen fehlender Berechtigungen übersprungen.

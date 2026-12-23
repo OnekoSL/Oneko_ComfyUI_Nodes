@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from comfy.ldm.anima.model import Anima
+from comfy.ldm.krea2.model import SingleStreamDiT
 from comfy.ldm.modules.diffusionmodules.openaimodel import UNetModel
 from comfy.ldm.moss_image.model import MOSSImage
 from comfy.model_patcher import LowVramPatch, ModelPatcher
@@ -218,6 +219,7 @@ def test_block_without_eligible_weights_is_reported(unet_patcher):
 
 @pytest.mark.parametrize(("model_type", "block_path", "aux_path"), [
     (Anima, "blocks", "llm_adapter"),
+    (SingleStreamDiT, "blocks", "txtfusion"),
     (MOSSImage, "layers", "text_embedder"),
 ])
 def test_dit_groups_partition_only_main_blocks_and_match_all(model_type, block_path, aux_path):

@@ -24,7 +24,7 @@ const fields = {
 
 const profiles = {
     z_image: "Natürliche englische Sätze. Motiv und Bildaufbau kommen zuerst, dann Umgebung, Licht und Stil.",
-    krea2: "Sachliche Fotobeschreibung mit Motiv, Bildausschnitt, Materialien und Licht.",
+    krea2: "Das Motiv steht vorn. Medium, Anzahl, Positionen und gewünschte Beschriftungen bleiben Teil der Bildbeschreibung.",
     moss_image: "Ganze Sätze mit Blickwinkel, genauer Personenzahl und Platzierung. Gewünschte sichtbare Schrift bleibt wörtlich erhalten.",
     anima: "Kurze Tagzeile und anschließend englische Sätze. Nenne gewünschte Künstler oder Score-Tags ausdrücklich in der Szene.",
     pony_v6: "Beginnt mit score_9, score_8_up und score_7_up. Danach folgen kurze Tags für Motiv und Komposition.",
@@ -34,6 +34,8 @@ const profiles = {
 };
 
 const details = {
+    "Automatisch": ["ein passender Umfang", "die nötigen Tags", "Der Umfang richtet sich nach der Szene."],
+    "Normal": ["80–150 Wörter", "15–20 Tags", "Für ein Motiv mit Umgebung."],
     "Kompakt": ["1–2 Sätze", "8–14 Tags", "Für einfache Motive und schnelle Vergleiche."],
     "Ausführlich": ["110–170 Wörter", "20–35 Tags", "Oneko-Standard. Ein guter Start für Szenen mit Figuren, Handlung und Umgebung."],
     "Sehr ausführlich": ["190–260 Wörter", "35–50 Tags", "Für komplexe Szenen, in denen feine Unterschiede bei Materialien, Gesten oder Licht wichtig sind."],
@@ -108,7 +110,9 @@ export function settingHelp(name, value, read) {
     if (name === "detail_level" && Object.hasOwn(details, value)) {
         const [prose, tags, usage] = details[value];
         const profile = read("target_profile");
-        const goal = ["pony_v6", "illustrious"].includes(profile) ? tags : prose;
+        if (value === "Automatisch") return [value, usage, "Einfache Motive dürfen kurz bleiben."];
+        const krea = { Kompakt: "40–80 Wörter", Normal: "80–150 Wörter", Ausführlich: "150–230 Wörter", "Sehr ausführlich": "230–350 Wörter" };
+        const goal = profile === "krea2" ? krea[value] : ["pony_v6", "illustrious"].includes(profile) ? tags : prose;
         const effect = read("output_mode") === "Präprompt"
             ? "Bestimmt, wie genau die sechs Texte für den Refiner die Szene beschreiben. Sie haben keine feste Wortzahl."
             : `Für den fertigen Prompt${profile ? " mit " + profile : ""} sind etwa ${goal} vorgesehen. Eine Längenangabe im Szenentext hat Vorrang.`;

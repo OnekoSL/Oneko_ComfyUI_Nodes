@@ -14,6 +14,11 @@ except ImportError:
     Anima = None
 
 try:
+    from comfy.ldm.krea2.model import SingleStreamDiT as Krea2DiT
+except ImportError:
+    Krea2DiT = None
+
+try:
     from comfy.ldm.moss_image.model import MOSSImage
 except ImportError:
     MOSSImage = None
@@ -29,17 +34,18 @@ def _weight_prefixes(diffusion, block_group):
         return ("",)
     if block_group in UNET_BLOCK_GROUPS:
         if not isinstance(diffusion, UNetModel):
-            raise ValueError("Input, middle and output block groups require a Core UNetModel. For Anima or MOSS-Image, select a DiT block group.")
+            raise ValueError("Input, middle and output block groups require a Core UNetModel. For Krea 2, Anima or MOSS-Image, select a DiT block group.")
         return (f"{block_group}.",)
     if block_group not in DIT_BLOCK_GROUPS:
         raise ValueError(f"Unknown Model Weight Randomize block group: {block_group!r}.")
 
-    if Anima is not None and isinstance(diffusion, Anima):
+    if ((Anima is not None and isinstance(diffusion, Anima))
+            or (Krea2DiT is not None and isinstance(diffusion, Krea2DiT))):
         path, block_count = "blocks", len(diffusion.blocks)
     elif MOSSImage is not None and isinstance(diffusion, MOSSImage):
         path, block_count = "layers", len(diffusion.layers)
     else:
-        raise ValueError("DiT block groups require Anima or MOSS-Image. Use a UNet block group for SDXL or Pony XL, or select 'all'.")
+        raise ValueError("DiT block groups require Krea 2, Anima or MOSS-Image. Use a UNet block group for SDXL or Pony XL, or select 'all'.")
 
     third = DIT_BLOCK_GROUPS.index(block_group)
     first = third * block_count // len(DIT_BLOCK_GROUPS)
@@ -88,7 +94,7 @@ class OnekoModelWeightRandomize(io.ComfyNode):
                                tooltip="0 uses the input model. 1 replaces the selected weight tensors."),
                 io.Int.Input("seed", default=0, min=0, max=0xffffffff, control_after_generate=True),
                 io.Combo.Input("block_group", options=BLOCK_GROUPS, default="all", optional=True,
-                               socketless=True, tooltip="Select all weights, a UNet block group, or a third of the main Anima/MOSS-Image transformer stack."),
+                               socketless=True, tooltip="Select all weights, a UNet block group, or a third of the main Krea 2/Anima/MOSS-Image transformer stack."),
             ],
             outputs=[io.Model.Output("model")],
         )

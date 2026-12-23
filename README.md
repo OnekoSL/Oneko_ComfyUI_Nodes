@@ -1,8 +1,8 @@
 # Oneko ComfyUI Nodes
 
-Die Sammlung enthält **51 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. In **0.6.0** kannst du mit [JSON View](examples/oneko_json_view.json) die Motive eines MOSS-Layouts einzeln aufklappen. Ollama Reference Prompt ordnet Gruppenposen den ausgewählten Positionen zu. HiResFix Tiled unterstützt wiederholbare Texturen. Die [Vokabulare](resources/README.md) enthalten jetzt Geräuschbeschreibungen, Akustikangaben und den Anima-Künstlerindex.
+Die Sammlung enthält **51 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. In **0.7.0** kannst du [Krea 2 mit Ollama](docs/NODE_KATALOG.md#krea-2-mit-ollama) für Text, Referenzbilder und Heldenporträts verwenden. Auch DiT Block Noise und Model Weight Randomize unterstützen Krea 2.
 
-[Änderungen in 0.6.0](CHANGELOG.md#060--2026-12-22) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait)
+[Änderungen in 0.7.0](CHANGELOG.md#070--2026-12-23) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait)
 
 Oneko basiert auf einer ausgewählten Teilmenge der bisherigen eigenen Sammlung. Registrierung, Anzeigenamen, Menüs, Frontend-Erweiterungen und Ollama-Route verwenden Oneko. Das Paket enthält seine Implementierungen selbst und importiert das alte Nukun-Paket nicht.
 
@@ -47,7 +47,8 @@ Der **Ollama Prompt Refiner** bietet für `moss_image` natürliche Beschreibunge
 | Anima und Anima-Finetunes wie AnimaBreeze | Cosmos Predict2 DiT | **DiT Block Noise (Oneko)** |
 | AuraFlow und darauf basierende Modelle wie Pony V7 | AuraFlow DiT | **DiT Block Noise (Oneko)** |
 | MOSS-Image, etwa Base und SFT | MOSS-Image DiT | **DiT Block Noise (Oneko)** |
-| SD3/3.5, FLUX.1/2/3, Krea 2, Qwen-Image, Z-Image und Wan 2.x | Weitere Diffusion Transformer | Erfordern eigene Block-Noise-Patches |
+| Krea 2 RAW, Turbo und darauf basierende Finetunes | Krea 2 (`SingleStreamDiT`) | **DiT Block Noise (Oneko)** |
+| SD3/3.5, FLUX.1/2/3, Qwen-Image, Z-Image und Wan 2.x | Weitere Diffusion Transformer | Erfordern eigene Block-Noise-Patches |
 
 Maßgeblich ist die Architektur des geladenen `MODEL`. Auch Anima kann über **Load Diffusion Model** aus `models/unet` geladen werden und verwendet **DiT Block Noise**. [UNet-Architekturprüfung](nodes/unet_block_noise_patch.py) · [DiT-Architekturprüfung](nodes/dit_block_noise_patch.py)
 
@@ -63,7 +64,7 @@ Aus dem Ordner `ComfyUI/custom_nodes` installieren:
 git clone https://github.com/OnekoSL/Oneko_ComfyUI_Nodes.git
 ```
 
-Für genau diese Version beim Klonen `--branch v0.6.0` ergänzen.
+Für genau diese Version beim Klonen `--branch v0.7.0` ergänzen.
 
 Die Abhängigkeiten mit **derselben Python-Umgebung wie ComfyUI** installieren, sofern sie dort fehlen:
 

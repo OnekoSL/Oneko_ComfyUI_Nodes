@@ -88,6 +88,21 @@ def transport():
         yield request, unload
 
 
+@pytest.mark.parametrize("variant", ["Turbo", "RAW"])
+def test_krea_hero_subject_first_and_no_duplicate_expansion(transport, variant):
+    request, _ = transport
+    result = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text=HERO_XML, pose="Steht auf einem Ast.", background="Am Waldrand.",
+        prompt_format=f"Krea 2 {variant}", prompt_detail="Ausführlich",
+    ).result
+    positive, negative = result[:2]
+    assert positive.lower().index("elf") < positive.lower().index("illustration")
+    assert positive.lower().count("scar") == 1
+    assert "green coat" in positive.lower() and "Grüner Mantel" not in positive
+    assert bool(negative) == (variant == "RAW")
+    assert request.call_count == 1
+
+
 def test_v3_schema_offers_requested_crops_and_connected_document_text():
     with patch.object(portrait, "_available_ollama_models", return_value=["installed-model"]):
         schema = portrait.OnekoOllamaHeroPortrait.define_schema()

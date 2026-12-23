@@ -2,7 +2,7 @@ import hashlib
 import math
 import re
 import struct
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from functools import partial
 
 import torch
@@ -19,9 +19,14 @@ try:
 except ImportError:
     Anima = None  # Older Core versions can still use the other supported models.
 
+try:
+    from comfy.ldm.krea2.model import SingleStreamDiT as Krea2DiT
+except ImportError:
+    Krea2DiT = None
+
 
 _MAX_SEED = 0xffffffffffffffff
-_ANIMA_NOISE_CALLS = "oneko_anima_block_noise_calls"
+_NOISE_CALLS = "oneko_block_noise_calls"
 
 
 def _parse_blocks(text, block_count):
@@ -62,15 +67,23 @@ def _block_layout(diffusion):
         from comfy.ldm.moss_image.model import MOSSImage
     except ImportError as exc:
         raise ValueError(
-            "DiT Block Noise supports AuraFlow (Pony V7) and Anima on compatible Core versions. "
+            "DiT Block Noise supports AuraFlow (Pony V7), Krea 2 and Anima on compatible Core versions. "
             "MOSS requires a ComfyUI version with native MOSS support."
         ) from exc
     if isinstance(diffusion, MOSSImage):
         return [("single_block", index) for index in range(len(diffusion.layers))], 1, False
     raise ValueError(
-        f"DiT Block Noise supports MOSS, AuraFlow (Pony V7), and Anima. Received {type(diffusion).__name__}. "
+        f"DiT Block Noise supports MOSS, AuraFlow (Pony V7), Krea 2 and Anima. Received {type(diffusion).__name__}. "
         "For SD1/SD2/SDXL use UNet Block Noise."
     )
+
+
+def _add_token_noise(target, height, width, seed, noise_type, strength, block_scale):
+    image = target.transpose(1, 2).reshape(target.shape[0], target.shape[2], height, width)
+    noise = generate_oneko_noise_for_tensor(image, seed, noise_type, 1.0)
+    image = add_feature_noise(image, noise, strength, block_scale)
+    # Keep the working sequence in its original memory-compiler scope.
+    target.copy_(image.flatten(2).transpose(1, 2))
 
 
 def _noisy_block(previous, block_index, height, width, sigma, seed, noise_type, strength, block_scale,
@@ -86,13 +99,8 @@ def _noisy_block(previous, block_index, height, width, sigma, seed, noise_type, 
             tokens = result["img"]
             # MOSS places the image first. AuraFlow's single blocks append it
             # after register and text tokens; its double-block img is all image.
-            target = tokens[:, image_slice]
-            image = target.transpose(1, 2).reshape(tokens.shape[0], tokens.shape[2], height, width)
-            noise = generate_oneko_noise_for_tensor(image, _noise_seed(seed, block_index, sigma), noise_type, 1.0)
-            image = add_feature_noise(image, noise, strength, block_scale)
-            # MOSS keeps this buffer outside its memory-compiler block scopes.
-            # Preserve its storage: a new output tensor would escape the scope.
-            target.copy_(image.flatten(2).transpose(1, 2))
+            _add_token_noise(tokens[:, image_slice], height, width, _noise_seed(seed, block_index, sigma),
+                             noise_type, strength, block_scale)
             return result
 
         # SLG and other full replacements can skip the original block entirely.
@@ -104,6 +112,51 @@ def _noisy_block(previous, block_index, height, width, sigma, seed, noise_type, 
     return replacement
 
 
+@contextmanager
+def _block_hooks(blocks, selected, options, apply_noise):
+    # Krea 2 and Anima call blocks directly. Clones share modules, so only
+    # apply hooks carrying this forward's tag, even on overlapping calls.
+    call = object()
+    options = options.copy()
+    options[_NOISE_CALLS] = (*options.get(_NOISE_CALLS, ()), call)
+
+    def hook(index, _module, _inputs, block_kwargs, output=None):
+        block_options = block_kwargs.get("transformer_options", {})
+        if output is not None and call in block_options.get(_NOISE_CALLS, ()):
+            return apply_noise(index, output, block_options)
+
+    with ExitStack() as hooks:
+        for index in selected:
+            hooks.enter_context(blocks[index].register_forward_hook(partial(hook, index), with_kwargs=True))
+        yield options
+
+
+def _krea2_noise_wrapper(selected, seed, noise_type, strength, block_scale, sigma_start, sigma_end):
+    def diffusion_wrapper(executor, x, timesteps, context, attention_mask=None, ref_latents=None,
+                          transformer_options=None, **kwargs):
+        options = {} if transformer_options is None else transformer_options
+        if not _sigma_is_active(options, sigma_start, sigma_end):
+            return executor(x, timesteps, context, attention_mask, ref_latents, options, **kwargs)
+        sigma = _sigma_value(options)
+        patch = executor.class_obj.patch
+        height, width = ((side + patch - 1) // patch for side in x.shape[-2:])
+
+        def add_noise(index, output, block_options):
+            # img_slice includes references after the target. Only touch the
+            # padded target grid, leaving both text and reference tokens alone.
+            start = block_options["img_slice"][0]
+            target = output[:, start:start + height * width]
+            _add_token_noise(target, height, width, _noise_seed(seed, index, sigma),
+                             noise_type, strength, block_scale)
+
+        with _block_hooks(executor.class_obj.blocks, selected, options, add_noise) as scoped:
+            # A cached CUDA graph would skip Python hooks and replay old noise.
+            scoped["patches"] = {**options.get("patches", {}), "oneko_block_noise": []}
+            return executor(x, timesteps, context, attention_mask, ref_latents, scoped, **kwargs)
+
+    return diffusion_wrapper
+
+
 def _anima_noise_wrapper(selected, seed, noise_type, strength, block_scale, sigma_start, sigma_end):
     sigma_low, sigma_high = sorted((sigma_start, sigma_end))
 
@@ -113,26 +166,14 @@ def _anima_noise_wrapper(selected, seed, noise_type, strength, block_scale, sigm
         if not sigma_low <= sigma <= sigma_high:
             return executor(*args, transformer_options=options, **kwargs)
 
-        # The current Core calls Anima's blocks directly. Scope the hooks to
-        # this forward and tag its options so other calls on the model skip them.
-        call = object()
-        options = options.copy()
-        options[_ANIMA_NOISE_CALLS] = (*options.get(_ANIMA_NOISE_CALLS, ()), call)
-
-        def add_noise(index, _module, _inputs, block_kwargs, output=None):
-            # A concurrent forward can hold a snapshot of an already removed hook.
-            if output is None or call not in block_kwargs.get("transformer_options", {}).get(_ANIMA_NOISE_CALLS, ()):
-                return None
+        def add_noise(index, output, _options):
             # Anima's residual is B,T,H,W,C. Noise profiles use the final H,W axes.
             image = output.movedim(-1, 1)
             noise = generate_oneko_noise_for_tensor(image, _noise_seed(seed, index, sigma), noise_type, 1.0)
             return add_feature_noise(image, noise, strength, block_scale).movedim(1, -1)
 
-        with ExitStack() as hooks:
-            for index in selected:
-                block = executor.class_obj.blocks[index]
-                hooks.enter_context(block.register_forward_hook(partial(add_noise, index), with_kwargs=True))
-            return executor(*args, transformer_options=options, **kwargs)
+        with _block_hooks(executor.class_obj.blocks, selected, options, add_noise) as scoped:
+            return executor(*args, transformer_options=scoped, **kwargs)
 
     return diffusion_wrapper
 
@@ -145,17 +186,17 @@ class OnekoDiTBlockNoisePatch(io.ComfyNode):
             display_name="DiT Block Noise (Oneko)",
             category="Oneko/09 Model Patches",
             description=(
-                "Add noise to image features after selected Anima, MOSS, or AuraFlow (Pony V7) transformer blocks. "
+                "Add noise to image features after selected Krea 2, Anima, MOSS or AuraFlow (Pony V7) transformer blocks. "
                 "SLG skips also skip noise. Strength 0 is neutral."
             ),
             is_experimental=True,
-            search_aliases=["Anima", "MOSS", "AuraFlow", "Pony V7", "DiT", "block noise"],
+            search_aliases=["Krea 2", "Krea2", "Anima", "MOSS", "AuraFlow", "Pony V7", "DiT", "block noise"],
             inputs=[
                 io.Model.Input("model"),
                 io.String.Input(
                     "blocks", default="all",
                     tooltip="Zero-based indices, e.g. 0, 4-7, 22. Use all for every block or leave empty to disable. "
-                            "AuraFlow counts double blocks first, followed by single blocks.",
+                            "Krea 2 uses main blocks 0-27. AuraFlow counts double blocks first, followed by single blocks.",
                 ),
                 io.Combo.Input("noise_type", options=list(NOISE_TYPES), default="gaussian"),
                 io.Float.Input("noise_strength", default=0.0, min=-5.0, max=5.0, step=0.001,
@@ -172,7 +213,8 @@ class OnekoDiTBlockNoisePatch(io.ComfyNode):
                 seed=0, start_percent=0.0, end_percent=1.0):
         diffusion = model.get_model_object("diffusion_model")
         is_anima = Anima is not None and isinstance(diffusion, Anima)
-        if is_anima:
+        is_krea2 = Krea2DiT is not None and isinstance(diffusion, Krea2DiT)
+        if is_anima or is_krea2:
             block_count = len(diffusion.blocks)
         else:
             block_keys, patch_size, image_at_end = _block_layout(diffusion)
@@ -189,8 +231,9 @@ class OnekoDiTBlockNoisePatch(io.ComfyNode):
         sigma_end = float(sampling.percent_to_sigma(end_percent))
         block_scale = 1.0 / math.sqrt(len(selected))
 
-        if is_anima:
-            wrapper = _anima_noise_wrapper(selected, seed, noise_type, strength, block_scale, sigma_start, sigma_end)
+        if is_anima or is_krea2:
+            make_wrapper = _krea2_noise_wrapper if is_krea2 else _anima_noise_wrapper
+            wrapper = make_wrapper(selected, seed, noise_type, strength, block_scale, sigma_start, sigma_end)
             patched.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, "oneko_dit_block_noise", wrapper)
             return io.NodeOutput(patched)
 

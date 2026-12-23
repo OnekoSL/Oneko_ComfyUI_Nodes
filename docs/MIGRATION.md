@@ -1,5 +1,11 @@
 # Migration zu Oneko
 
+## Krea 2 ab Version 0.7.0
+
+Bestehende Workflows mit `target_profile=krea2` im **Ollama Prompt Refiner** verwenden standardmäßig **Turbo**. Damit bleibt der Ausgang `negative` leer. Wenn dein Workflow ausdrückliche Ausschlüsse an ein RAW-Modell weitergibt, stelle `krea2_variant` auf **RAW**. Das geladene Bildmodell bleibt bei dieser Auswahl unverändert.
+
+Die Promptlänge passt sich standardmäßig dem Motiv an. Für längere Beschreibungen wähle bei `krea2_detail` **Sehr ausführlich**. Auch mit demselben Seed kann sich der Prompt gegenüber Version 0.6.0 ändern. [Einstellungen und Beispiel](NODE_KATALOG.md#krea-2-mit-ollama)
+
 ## Ollama Reference Prompt mit Positionen und Refiner-Ausgängen
 
 Die Node-ID und `prompt` an Ausgang 0 bleiben erhalten. Die Ausgänge 1 bis 6 heißen `word_salad`, `style_anchor`, `left`, `right`, `top` und `bottom`. Alte Workflows starten mit `output_mode=Prompt` und `fill_mode=Nur Vorgaben`. Aktiviere **Beides**, wenn du den bisherigen Prompt und die sechs neuen Ausgänge zugleich nutzen möchtest. Nicht aktive Ausgänge überspringen ihre nachfolgenden Zweige.

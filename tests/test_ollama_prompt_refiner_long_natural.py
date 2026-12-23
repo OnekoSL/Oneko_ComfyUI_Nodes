@@ -52,13 +52,11 @@ class LongNaturalPromptTests(unittest.TestCase):
 
     def test_shared_targets_are_subject_focused(self):
         self.assertEqual(refiner.Z_IMAGE_POSITIVE_WORD_RANGE, (300, 360))
-        self.assertEqual(refiner.KREA2_POSITIVE_WORD_RANGE, (300, 360))
+        self.assertEqual(refiner.krea2.Settings().detail, "Automatisch")
         self.assertEqual(refiner.Z_IMAGE_BASE_WORD_RANGE, (55, 70))
         self.assertEqual(refiner.Z_IMAGE_FOREGROUND_WORD_RANGE, (140, 165))
         self.assertEqual(refiner.Z_IMAGE_BACKGROUND_WORD_RANGE, (105, 125))
-        self.assertEqual(refiner.KREA2_BASE_WORD_RANGE, (55, 70))
-        self.assertEqual(refiner.KREA2_FOREGROUND_WORD_RANGE, (140, 165))
-        self.assertEqual(refiner.KREA2_BACKGROUND_WORD_RANGE, (105, 125))
+        self.assertIn("no filler", refiner.krea2.Settings().system().lower())
 
     def test_krea2_keeps_a_long_valid_response(self):
         positive, _negative, _report, base, foreground, background = refiner._postprocess_result(

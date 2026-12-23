@@ -5,6 +5,7 @@ import time
 import urllib.error
 import urllib.request
 
+from . import krea2_prompt as krea2
 from .anima_details import clarify_boot_height, frame_full_body, full_body_tags, missing_details
 from .anima_prose import split_source_prose
 from .anima_tags import clean_generated_tags, validate_anima_counts
@@ -54,10 +55,6 @@ Z_IMAGE_BASE_MIN_WORDS = Z_IMAGE_BASE_WORD_RANGE[0]
 ANIMA_POSITIVE_WORD_RANGE = (180, 260)
 ANIMA_FOREGROUND_WORD_RANGE = (110, 140)
 ANIMA_BACKGROUND_WORD_RANGE = (70, 90)
-KREA2_POSITIVE_WORD_RANGE = (300, 360)
-KREA2_BASE_WORD_RANGE = (55, 70)
-KREA2_FOREGROUND_WORD_RANGE = (140, 165)
-KREA2_BACKGROUND_WORD_RANGE = (105, 125)
 NATURAL_SUBJECT_FIRST_GUIDANCE = """Shared subject-first content order for Krea 2 and Z-Image:
 - Begin directly with the main subject or central graphic element. Never begin with meta phrases such as \"In this image\", \"The image shows\", \"The photo shows\", or \"This image depicts\".
 - Move in this order: main subject; exact pose, action, gaze, and expression; appearance, hair, clothing, and surface details; props, materials, and textures; composition, framing, camera angle, perspective, focus, and spatial relationships; environment and background; lighting, color palette, atmosphere, and mood; overall medium and aesthetic.
@@ -320,22 +317,7 @@ NEGATIVE_BASELINES = {
         "camera shake",
         "compression artifacts",
     ),
-    "krea2": (
-        "worst quality",
-        "low quality",
-        "blurry",
-        "bad anatomy",
-        "bad hands",
-        "malformed fingers",
-        "extra fingers",
-        "missing fingers",
-        "duplicate subject",
-        "distorted geometry",
-        "unreadable text",
-        "watermark",
-        "logo",
-        "compression artifacts",
-    ),
+    "krea2": (),
 }
 
 NEGATIVE_MARKERS = (
@@ -814,7 +796,9 @@ def _is_reka_flash_model(model):
     return "reka-flash" in normalized or "reka_flash" in normalized
 
 
-def _generation_request_settings(model, target_profile):
+def _generation_request_settings(model, target_profile, krea=krea2.Settings()):
+    if target_profile == "krea2" and not _is_reka_flash_model(model):
+        return {"reasoning": krea.thinking, "num_predict": 1400, "output_schema": krea.schema()}
     # Native thinking bypasses Ollama's JSON grammar and can exhaust the request
     # budget before the caption arrives. Keep the separate raw Reka contract.
     if _normalize_target_profile(target_profile) in ("moss_image", "anima") and not _is_reka_flash_model(model):
@@ -997,7 +981,7 @@ def _extract_json_object(text):
         raise ValueError(str(error)) from error
 
 
-def _validate_result(data):
+def _validate_result(data, profile=None):
     if not isinstance(data, dict):
         raise ValueError("JSON root is not an object")
 
@@ -1011,7 +995,10 @@ def _validate_result(data):
         raise ValueError(f"missing result keys; expected {expected}; available: {available}")
 
     values = {key: str(data[key]).strip() for key in keys}
-    empty = [key for key, value in values.items() if not value and key != "negative"]
+    optional = {"negative"}
+    if profile == "krea2":
+        optional.update(("base_prompt", "background_prompt"))
+    empty = [key for key, value in values.items() if not value and key not in optional]
     if empty:
         raise ValueError(f"empty keys: {', '.join(empty)}")
 
@@ -1413,7 +1400,9 @@ Keep requested clothing, footwear, accessories, materials, colors and camera ang
 Keep adult wording neutral and descriptive. Do not add explicit acts. Report the retained idea in one sentence."""
 
 
-def _prompt_system_instructions(prompt_mode, target_profile=DEFAULT_TARGET_PROFILE):
+def _prompt_system_instructions(prompt_mode, target_profile=DEFAULT_TARGET_PROFILE, krea=krea2.Settings()):
+    if target_profile == "krea2":
+        return krea.system() + "\n" + _prompt_mode_instructions(prompt_mode)
     instructions = {
         "moss_image": MOSS_SYSTEM_INSTRUCTIONS,
         "anima": ANIMA_SYSTEM_INSTRUCTIONS,
@@ -1467,7 +1456,7 @@ def _spatial_context(target_profile, left="", right="", top="", bottom=""):
     if not lines:
         return ""
 
-    if profile == "moss_image":
+    if profile in ("moss_image", "krea2"):
         return (
             "Spatial composition hints:\n" + "\n".join(lines)
             + "\nUse natural spacing as creative composition guidance rather than rigid geometry. "
@@ -1595,7 +1584,7 @@ def _spatial_fallback_text(
             continue
         detail = (
             _clean_moss_prose(values[key]).rstrip(".!?;, ")
-            if profile == "moss_image"
+            if profile in ("moss_image", "krea2")
             else re.sub(r"[\s.!?;,]+$", "", re.sub(r"\s+", " ", values[key])).strip()
         )
         if not detail:
@@ -1643,6 +1632,17 @@ def _apply_spatial_result(
 ):
     _positive, negative, report, base_prompt, foreground_prompt, background_prompt = result
     profile = _normalize_target_profile(target_profile)
+    if profile == "krea2" and validate_visible_text:
+        try:
+            krea2.validate(_positive, "", _krea2_literals(left, right, top, bottom))
+            for region, opposite, detail in (("left", "right", left), ("right", "left", right),
+                                             ("top", "bottom", top), ("bottom", "top", bottom)):
+                if detail and _spatial_region_is_integrated(opposite, detail, _positive) and not _spatial_region_is_integrated(region, detail, _positive):
+                    raise ValueError(f"Krea 2 placement conflict. Place {detail!r} at {region}, not {opposite}.")
+        except ValueError as error:
+            if fallback_mode != "continue":
+                raise
+            report += f" Warning: {error}"
     if profile == "moss_image" and validate_visible_text:
         try:
             _validate_moss_visible_text(_positive, left, right, top, bottom)
@@ -1974,6 +1974,8 @@ def _anima_tags(values, limit=32):
 
 def _clean_report(report, target_profile, word_salad, style_anchor):
     report = re.sub(r"\s+", " ", str(report).replace(",", " ")).strip()
+    if _normalize_target_profile(target_profile) == "krea2":
+        return report or "Built a Krea 2 caption"
     if _normalize_target_profile(target_profile) == "moss_image":
         return "Built one MOSS-Image caption from the supplied scene and style requirements"
     lowered = report.lower()
@@ -2025,7 +2027,7 @@ def _postprocess_result(
     negative = str(data["negative"]).strip()
     report = str(data["report"]).strip()
 
-    if not allow_equine and target_profile != "moss_image":
+    if not allow_equine and target_profile not in ("moss_image", "krea2"):
         positive = _remove_model_name_leaks(positive)
         base_prompt = _remove_model_name_leaks(base_prompt)
         foreground_prompt = _remove_model_name_leaks(foreground_prompt)
@@ -2094,14 +2096,12 @@ def _postprocess_result(
             "background_prompt": background_prompt,
         }
         base_prompt, foreground_prompt, background_prompt = _krea2_prompt_parts(
-            positive,
-            word_salad,
-            style_anchor,
-            provided if any(provided.values()) else None,
-            mode,
-            trace,
+            positive, word_salad, style_anchor, provided, trace, placements,
         )
         positive = _join_positive_parts(target_profile, base_prompt, foreground_prompt, background_prompt)
+        if word_salad and not foreground_prompt and word_salad.strip() != style_anchor.strip():
+            raise ValueError("Krea 2 needs a subject in foreground_prompt.")
+        _validate_krea2_scene(positive, word_salad, style_anchor)
     elif target_profile == "moss_image":
         provided = {"base_prompt": base_prompt, "foreground_prompt": foreground_prompt,
                     "background_prompt": background_prompt}
@@ -3332,12 +3332,6 @@ def _anima_prompt_parts(
     return base_prompt, foreground_prompt, background_prompt
 
 
-KREA2_CONTROL_PATTERN = re.compile(
-    r"\b(?:score_\d+(?:_up)?|rating_[a-z0-9_]+|style_cluster_\d+|source_[a-z0-9_]+|"
-    r"masterpiece|best[ _]quality)\b\s*,?\s*",
-    re.IGNORECASE,
-)
-
 NATURAL_META_OPENING_PATTERN = re.compile(
     r"^\s*(?:(?:in|within)\s+(?:this|the)\s+(?:image|photo|picture)\s*[,;:]?\s*|"
     r"(?:this|the)\s+(?:image|photo|picture|scene)\s+(?:shows?|depicts?|presents?|contains?|centers?\s+on)\s*[:;,]?\s*)",
@@ -3486,126 +3480,33 @@ def _moss_prompt_parts(value, word_salad, style_anchor, provided=None,
     return base, foreground, background
 
 
-def _clean_krea2_prose(value):
-    quoted_text = []
-
-    def protect_quote(match):
-        quoted_text.append(match.group(0))
-        return f"KREAQUOTED{len(quoted_text) - 1}TOKEN"
-
-    text = re.sub(r'"[^"\n]*"|“[^”\n]*”', protect_quote, str(value))
-    text = KREA2_CONTROL_PATTERN.sub("", text)
-    text = _clean_anima_prose(text)
-    text = _strip_natural_meta_opening(text)
-    for index, quoted in enumerate(quoted_text):
-        text = text.replace(f"KREAQUOTED{index}TOKEN", quoted)
-    if text:
-        text = text[:1].upper() + text[1:]
-    return text
+def _krea2_literals(*sources):
+    return _moss_visible_literals(*(krea2.QUOTES.sub(lambda m: '"' + m[0][1:-1] + '"', source)
+                                   for source in sources))
 
 
-def _krea2_prose_is_usable(value):
-    text = _clean_krea2_prose(value)
-    if _word_count(text) < 10 or ANIMA_META_PROSE_PATTERN.search(text):
-        return False
-    return bool(ANIMA_VISUAL_PROSE_PATTERN.search(text))
+def _validate_krea2_scene(text, *sources):
+    _validate_subject_counts(text, *sources)
+    krea2.validate(text, " ".join(sources), _krea2_literals(*sources))
 
 
-def _krea2_sentences(value):
-    return [part.strip() for part in re.split(r"(?<=[.!?])\s+", str(value).strip()) if part.strip()]
-
-
-def _fit_krea2_prose(value, fallback, min_words, max_words):
-    cleaned = _clean_krea2_prose(value)
-    if not _krea2_prose_is_usable(cleaned):
-        cleaned = _clean_krea2_prose(fallback)
-    sentences = _krea2_sentences(cleaned)
-
-    fitted = []
-    seen = set()
-    for sentence in sentences:
-        key = sentence.casefold()
-        if key in seen:
-            continue
-        candidate = " ".join((*fitted, sentence))
-        if fitted and _word_count(candidate) > max_words:
-            break
-        if not fitted and _word_count(sentence) > max_words:
-            words = sentence.split()
-            fitted.append(" ".join(words[:max_words]).rstrip(" ,.;:-") + ".")
-            break
-        fitted.append(sentence)
-        seen.add(key)
-    return " ".join(fitted)
-
-
-def _krea2_prompt_parts(
-    value,
-    word_salad,
-    style_anchor,
-    provided=None,
-    fallback_mode=DEFAULT_FALLBACK_MODE,
-    trace=None,
-):
+def _krea2_prompt_parts(value, word_salad, style_anchor, provided=None, trace=None, placements=()):
     provided = provided or {}
-    trace = trace if trace is not None else {}
-    mode = _normalize_fallback_mode(fallback_mode)
-    source_parts = [
-        word_salad,
-        provided.get("foreground_prompt", ""),
-        provided.get("background_prompt", ""),
-    ]
-    if not any(str(part).strip() for part in source_parts):
-        source_parts.append(value)
-    combined_source = " ".join(
-        str(part)
-        for part in source_parts
-        if str(part).strip()
-    )
-    foreground_terms, background_terms, _style_terms, all_terms = _split_pony_v7_terms(
-        combined_source,
-        "",
-        "",
-    )
-    source_terms = _curated_terms(combined_source, limit=48, filter_low_value=False)
     anchor = str(style_anchor).strip()
-    raw_base = str(provided.get("base_prompt", "")).strip()
-    if anchor and raw_base.casefold().startswith(anchor.casefold()):
-        raw_base = raw_base[len(anchor) :].lstrip(" ,.;:-")
-    if anchor and not raw_base:
-        base_prompt = anchor
-        trace["base"] = "preserved"
-    else:
-        base_tail = _process_natural_section(
-            "krea2",
-            raw_base,
-            " ".join(part for part in (anchor, combined_source) if part),
-            "base",
-            max(1, KREA2_BASE_WORD_RANGE[1] - _word_count(anchor)),
-            mode,
-            trace,
-        )
-        base_prompt = f"{anchor}, {base_tail}" if anchor and base_tail else (anchor or base_tail)
-    foreground_prompt = _process_natural_section(
-        "krea2",
-        provided.get("foreground_prompt", ""),
-        combined_source,
-        "foreground",
-        KREA2_FOREGROUND_WORD_RANGE[1],
-        mode,
-        trace,
-    )
-    background_source = " ".join(background_terms or all_terms or source_terms) or combined_source
-    background_prompt = _process_natural_section(
-        "krea2",
-        provided.get("background_prompt", ""),
-        background_source,
-        "background",
-        KREA2_BACKGROUND_WORD_RANGE[1],
-        mode,
-        trace,
-    )
-    return base_prompt, foreground_prompt, background_prompt
+    literals = _krea2_literals(word_salad, anchor, *placements)
+    seen = set()
+    parts = {}
+    for key in ("foreground", "background", "base"):
+        raw = str(provided.get(key + "_prompt", "")).strip()
+        if key == "foreground" and not raw:
+            raw = value or word_salad
+        if anchor and re.match(re.escape(anchor) + r"(?=$|[\s,.;:-])", raw, re.I):
+            raw = raw[len(anchor):].lstrip(" ,.;:-")
+        parts[key] = krea2.normalize(raw, literals, seen)
+        if trace is not None:
+            trace[key] = "preserved" if parts[key] else "empty"
+    base = ", ".join(part for part in (anchor, parts["base"]) if part)
+    return base, parts["foreground"], parts["background"]
 
 
 def _balanced_tag_prompt_parts(target_profile, value, word_salad, style_anchor, provided=None):
@@ -4207,7 +4108,7 @@ def _clean_natural_prose(target_profile, value):
         masked = re.sub(r"(?i)(?:\s+(?:in the style of|by)\s+)?(?<!\w)@[\w-]+(?:\.[\w-]+)*", "", masked)
         return restore(_clean_anima_prose(masked))
     if profile in ("krea2", "z_image"):
-        return _clean_krea2_prose(value) if profile == "krea2" else _clean_z_image_text(value)
+        return krea2.normalize(value) if profile == "krea2" else _clean_z_image_text(value)
     if profile == "wan2_2_video":
         return _clean_anima_prose(value)
     return re.sub(r"\s+", " ", str(value)).strip()
@@ -4423,8 +4324,11 @@ def _join_positive_parts(target_profile, base_prompt, foreground_prompt, backgro
         return "\n\n".join(dict.fromkeys(part for part in sections if part))
     if profile in ("z_image", "krea2"):
         first_paragraph = str(foreground_prompt).strip()
+        background = str(background_prompt).strip()
+        if profile == "krea2" and background and base_prompt and not background.endswith((".", "!", "?")):
+            background += "."
         second_paragraph = " ".join(
-            str(part).strip() for part in (background_prompt, base_prompt) if str(part).strip()
+            str(part).strip() for part in (background, base_prompt) if str(part).strip()
         )
         return "\n\n".join(part for part in (first_paragraph, second_paragraph) if part)
     if profile == "anima":
@@ -4755,6 +4659,12 @@ def _continue_result(
         f"missing={', '.join(missing) if missing else 'none'}; "
         f"ignored_error={re.sub(r'\s+', ' ', str(error_message)).strip()}."
     )
+    if profile == "krea2":
+        try:
+            _validate_krea2_scene(positive, word_salad, style_anchor, left, right, top, bottom)
+        except ValueError as error:
+            return _local_fallback_result(profile, word_salad, style_anchor, DEFAULT_STYLE_CLUSTER,
+                                          error, left, right, top, bottom, fallback_mode="continue")
     result = (positive, negative, report, base_prompt, foreground_prompt, background_prompt)
     return _apply_spatial_result(result, profile, left, right, top, bottom, fallback_mode="continue")
 
@@ -4774,6 +4684,17 @@ def _local_fallback_result(
 ):
     target_profile = _normalize_target_profile(target_profile)
     fallback_source = word_salad
+    if target_profile == "krea2":
+        # Preserve the actual scene even when all generations fail. Never synthesize term lists.
+        base, foreground = str(style_anchor).strip(), str(word_salad).strip()
+        if base and re.match(re.escape(base) + r"(?=$|[\s,.;:-])", foreground, re.I):
+            foreground = foreground[len(base):].lstrip(" ,.;:-")
+        positive = _join_positive_parts("krea2", base, foreground, "")
+        result = (positive, "", "Krea 2 retained the source after a failed response.", base, foreground, "")
+        return _apply_spatial_result(
+            _with_processing_report(result, stage, fallback_mode, ignored_error=error_message),
+            target_profile, left, right, top, bottom, fallback_mode=fallback_mode, validate_visible_text=False,
+        )
     if target_profile == "anima":
         regional_source = " ".join(
             value for value in _spatial_values(left, right, top, bottom).values() if value
@@ -4874,19 +4795,12 @@ def _target_profile_instructions(target_profile, style_cluster):
 - Do not use control tags such as score_9, source_anthro, rating_explicit, style_cluster, masterpiece, best quality, 8k, or tag spam.
 - Do not include visible section labels."""
     if target_profile == "krea2":
-        return f"""Target profile: Krea 2.
-{NATURAL_SUBJECT_FIRST_GUIDANCE}
-- Write neutral natural English image-description prose, not Danbooru tags, SDXL quality tags, or a keyword pile.
-- Aim for about 300 to 360 words across the three positive fields. This is a writing target, not a reason to add generic filler.
-- base_prompt should be about 55 to 70 words and describe medium/style, camera angle or framing, composition, lighting, color treatment, lens behavior, focus, contrast, texture handling, and material response.
-- When a style anchor is provided, base_prompt must begin exactly with that unchanged anchor. Treat it as a fixed style or LoRA trigger.
-- foreground_prompt should be the largest section at about 140 to 165 words and clearly describe the main subject, anatomy or form, quantity, color, shape, relative size, pose, action, expression, clothing or surface materials, textures, and important held or touched objects.
-- background_prompt should be about 105 to 125 words and describe the concrete environment, visible objects, architecture or terrain, light sources, atmosphere, depth, and spatial relationships such as in front of, behind, beside, above, or reflected in.
-- If visible writing is requested, quote its exact content and identify the sign, screen, garment, page, or surface where it appears.
-- Keep quantities and object relationships unambiguous. Do not introduce unrelated decorative objects merely to make the prompt longer.
-- positive is built locally as at most two paragraphs: foreground_prompt first, then background_prompt and base_prompt together. The unchanged style anchor remains in base_prompt and therefore does not override the subject-first opening.
-- Do not use score_*, rating_*, style_cluster_*, source_*, masterpiece, best quality, section labels, candidate-list names, or generic prompt-engineering language.
-- negative must be a concise list of quality, anatomy, geometry, duplicate-subject, unreadable-text, watermark, logo, and compression failures to avoid."""
+        return """Target profile: Krea 2.
+- foreground_prompt starts with the main subject and its action, quantity, position, appearance and relevant props.
+- background_prompt adds only the actual surroundings, depth and spatial relationships. Keep plain backgrounds plain.
+- base_prompt covers medium, framing, light and color. It must begin exactly with the unchanged style anchor, if given.
+- Use natural English. State shape, size, material and texture only where useful. For visible writing, quote its exact content and name its surface.
+- base_prompt and background_prompt can be empty when unnecessary. Keep the report brief. Never pad a short prompt."""
     if target_profile == "moss_image":
         return """Target profile: MOSS-Image (natural caption).
 - Write complete English sentences in this order for a single composition. Never repeat the same subject description across fields or invent extra figures, views or panels.
@@ -4971,7 +4885,7 @@ def _build_generation_prompt(
     target_profile = _normalize_target_profile(target_profile)
     anchor = str(style_anchor).strip()
     anchor_block = anchor if anchor else "(none)"
-    candidate_context = _build_candidate_context(target_profile, word_salad, style_anchor)
+    candidate_context = "" if target_profile == "krea2" else _build_candidate_context(target_profile, word_salad, style_anchor)
     example = _candidate_few_shot_example(target_profile, word_salad, style_anchor)
     candidate_block = f"\n{candidate_context}\n" if candidate_context else ""
     example_block = f"\n{example}\n" if example else ""
@@ -4984,10 +4898,19 @@ def _build_generation_prompt(
         if prompt_plan
         else ""
     )
+    if target_profile == "krea2":
+        return (
+            _target_profile_instructions(target_profile, style_cluster)
+            + "\nRequested scene (global guidance for the entire image):\n" + str(word_salad).strip()
+            + ("\nStyle anchor (copy unchanged in base_prompt): " + anchor if anchor else "")
+            + spatial_block + plan_block
+            + "\nExact visible inscriptions: " + json.dumps(_krea2_literals(
+                word_salad, style_anchor, left, right, top, bottom), ensure_ascii=False)
+            + "\nCheck positions, counts and spelling in the positive fields. Return only the requested JSON object."
+        )
     field_rules = {
         "moss_image": "The negative may be empty. Never exclude requested lettering or other wanted content.",
         "z_image": "The negative must be empty. Keep the subject first and omit meta openings.",
-        "krea2": "Keep the style anchor unchanged at the beginning of base_prompt. The combined positive must still begin with foreground_prompt and its main subject. Avoid meta openings and tag chains.",
     }.get(target_profile, "Use a concise negative that does not repeat the positive.")
     if target_profile == "moss_image":
         lettering = _moss_visible_literals(word_salad, style_anchor, left, right, top, bottom)
@@ -5037,7 +4960,7 @@ def _build_repair_prompt(
     return f"""Repair the following invalid answer into valid JSON only.
 It must contain exactly these string keys:
 {", ".join(RESPONSE_KEYS)}
-Every value except negative must be a non-empty string.
+{"The foreground and report must be non-empty." if target_profile == "krea2" else "Every value except negative must be a non-empty string."}
 Follow the target rules for the negative field.
 Fix this validation problem: {validation_error or "invalid answer"}
 {_target_profile_instructions(target_profile, style_cluster)}
@@ -5065,7 +4988,7 @@ def _build_minimal_retry_prompt(
     prompt_mode=DEFAULT_PROMPT_MODE,
 ):
     target_profile = _normalize_target_profile(target_profile)
-    candidate_context = _build_candidate_context(target_profile, word_salad, style_anchor)
+    candidate_context = "" if target_profile == "krea2" else _build_candidate_context(target_profile, word_salad, style_anchor)
     example = _candidate_few_shot_example(target_profile, word_salad, style_anchor)
     candidate_block = f"\n{candidate_context}" if candidate_context else ""
     example_block = f"\n{example}" if example else ""
@@ -5308,12 +5231,14 @@ def _local_pipeline_issues(
         ("foreground_prompt", foreground_prompt),
         ("background_prompt", background_prompt),
     ):
+        if profile == "krea2" and name in ("base_prompt", "background_prompt"):
+            continue
         if not str(value).strip():
             issues.append(f"empty {name}")
     if profile == "z_image":
         if str(negative).strip():
             issues.append("Z-Image negative must be empty")
-    elif profile != "moss_image" and not str(negative).strip():
+    elif profile not in ("moss_image", "krea2") and not str(negative).strip():
         issues.append("negative prompt is empty")
 
     for element in _required_pipeline_elements(prompt_plan, style_anchor):
@@ -5341,7 +5266,6 @@ def _local_pipeline_issues(
     limits = {
         "anima": (ANIMA_POSITIVE_WORD_RANGE[1], ANIMA_FOREGROUND_WORD_RANGE[1], ANIMA_BACKGROUND_WORD_RANGE[1]),
         "z_image": (Z_IMAGE_POSITIVE_WORD_RANGE[1], Z_IMAGE_FOREGROUND_WORD_RANGE[1], Z_IMAGE_BACKGROUND_WORD_RANGE[1]),
-        "krea2": (KREA2_POSITIVE_WORD_RANGE[1], KREA2_FOREGROUND_WORD_RANGE[1], KREA2_BACKGROUND_WORD_RANGE[1]),
     }
     if profile in limits:
         positive_max, foreground_max, background_max = limits[profile]
@@ -5669,6 +5593,9 @@ class OnekoOllamaPromptRefiner:
                 ),
                 "moss_width": ("INT", {"default": 1536, "min": 16, "step": 16, "tooltip": "layout_json only. Match the actual image width in pixels."}),
                 "moss_height": ("INT", {"default": 1024, "min": 16, "step": 16, "tooltip": "layout_json only. Match the actual image height in pixels."}),
+                "krea2_detail": (tuple(krea2.DETAILS), {"default": "Automatisch", "tooltip": "Krea 2 only. Flexible length for the entire prompt, without padding."}),
+                "krea2_variant": (krea2.VARIANTS, {"default": "Turbo", "tooltip": "Krea 2 only. Turbo leaves negative empty. RAW allows explicit exclusions."}),
+                "krea2_thinking": ("BOOLEAN", {"default": False, "tooltip": "Krea 2 only. Enable thinking for supported Ollama models. Off favors structured JSON."}),
             },
         }
 
@@ -5697,6 +5624,7 @@ class OnekoOllamaPromptRefiner:
         bottom="",
         fallback_mode=DEFAULT_FALLBACK_MODE,
         prompt_mode=DEFAULT_PROMPT_MODE,
+        krea=krea2.Settings(),
     ):
         _validate_refiner_inputs(target_profile, word_salad, style_anchor, left, right, top, bottom)
 
@@ -5707,12 +5635,12 @@ class OnekoOllamaPromptRefiner:
             prompt_mode, temperature, top_p
         )
         continue_active = profile in NATURAL_FALLBACK_PROFILES and mode == "continue"
-        generation_settings = _generation_request_settings(ollama_model, profile)
+        generation_settings = _generation_request_settings(ollama_model, profile, krea)
         responses = []
         errors = []
 
         def process_response(response_text, stage):
-            values = _validate_result(_extract_json_object(response_text))
+            values = _validate_result(_extract_json_object(response_text), profile)
             trace = {}
             result = _postprocess_result(
                 values,
@@ -5755,7 +5683,7 @@ class OnekoOllamaPromptRefiner:
                 sampling_top_p,
                 timeout_seconds,
                 context_length,
-                system_instructions=_prompt_system_instructions(prompt_mode, profile),
+                system_instructions=_prompt_system_instructions(prompt_mode, profile, krea),
                 **generation_settings,
             )
             responses.append(("initial", raw_response))
@@ -5788,7 +5716,7 @@ class OnekoOllamaPromptRefiner:
                 1.0,
                 timeout_seconds,
                 context_length,
-                system_instructions=_prompt_system_instructions(prompt_mode, profile),
+                system_instructions=_prompt_system_instructions(prompt_mode, profile, krea),
                 **generation_settings,
             )
             responses.append(("repair", repair_response))
@@ -5824,7 +5752,7 @@ class OnekoOllamaPromptRefiner:
                 1.0,
                 timeout_seconds,
                 context_length,
-                system_instructions=_prompt_system_instructions(prompt_mode, profile),
+                system_instructions=_prompt_system_instructions(prompt_mode, profile, krea),
                 **generation_settings,
             )
             responses.append(("minimal", minimal_response))
@@ -5882,6 +5810,7 @@ class OnekoOllamaPromptRefiner:
         fallback_mode=DEFAULT_FALLBACK_MODE,
         pipeline_mode=DEFAULT_PIPELINE_MODE,
         prompt_mode=DEFAULT_PROMPT_MODE,
+        krea=krea2.Settings(),
     ):
         _validate_refiner_inputs(target_profile, word_salad, style_anchor, left, right, top, bottom)
         language_error = None
@@ -5898,13 +5827,15 @@ class OnekoOllamaPromptRefiner:
                 timeout_seconds,
                 context_length,
             )
-            if _normalize_target_profile(target_profile) in ("moss_image", "anima"):
+            if _normalize_target_profile(target_profile) in ("moss_image", "anima", "krea2"):
                 try:
                     original_fields = _language_source_values(word_salad, left, right, top, bottom)
                     for key, original in original_fields.items():
                         _validate_subject_counts(language_inputs[key], original)
                         if target_profile == "moss_image":
                             _validate_moss_visible_text(language_inputs[key], original)
+                        if target_profile == "krea2":
+                            krea2.validate(language_inputs[key], original, _krea2_literals(original))
                 except ValueError as error:
                     raise RuntimeError(f"{target_profile} language preprocessing failed: {error}") from error
         except RuntimeError as error:
@@ -5931,6 +5862,7 @@ class OnekoOllamaPromptRefiner:
             fallback_mode,
             pipeline_mode,
             prompt_mode,
+            krea,
         )
         if language_error is not None:
             return _append_pipeline_report(
@@ -5960,6 +5892,7 @@ class OnekoOllamaPromptRefiner:
         fallback_mode=DEFAULT_FALLBACK_MODE,
         pipeline_mode=DEFAULT_PIPELINE_MODE,
         prompt_mode=DEFAULT_PROMPT_MODE,
+        krea=krea2.Settings(),
     ):
         _validate_refiner_inputs(target_profile, word_salad, style_anchor, left, right, top, bottom)
         pipeline = _normalize_pipeline_mode(pipeline_mode)
@@ -5983,6 +5916,7 @@ class OnekoOllamaPromptRefiner:
                 bottom,
                 fallback_mode,
                 prompt_mode,
+                krea,
             )
             return (*result, "{}", "{}")
 
@@ -5991,7 +5925,7 @@ class OnekoOllamaPromptRefiner:
         sampling_temperature, sampling_top_p = _prompt_mode_sampling(
             prompt_mode, temperature, top_p
         )
-        generation_settings = _generation_request_settings(ollama_model, profile)
+        generation_settings = _generation_request_settings(ollama_model, profile, krea)
         plan = {}
         planner_status = {}
         review = {}
@@ -6030,6 +5964,7 @@ class OnekoOllamaPromptRefiner:
                 bottom,
                 fallback,
                 prompt_mode,
+                krea,
             )
             single_result = _append_pipeline_report(
                 single_result,
@@ -6110,10 +6045,10 @@ class OnekoOllamaPromptRefiner:
                 sampling_top_p,
                 timeout_seconds,
                 context_length,
-                system_instructions=_prompt_system_instructions(prompt_mode, profile),
+                system_instructions=_prompt_system_instructions(prompt_mode, profile, krea),
                 **generation_settings,
             )
-            values = _validate_result(_extract_json_object(compiler_response))
+            values = _validate_result(_extract_json_object(compiler_response), profile)
             trace = {}
             compiler_result = _postprocess_result(
                 values,
@@ -6230,10 +6165,10 @@ class OnekoOllamaPromptRefiner:
                     sampling_top_p if prompt_mode == "creative" else 1.0,
                     timeout_seconds,
                     context_length,
-                    system_instructions=_prompt_system_instructions(prompt_mode, profile),
+                    system_instructions=_prompt_system_instructions(prompt_mode, profile, krea),
                     **generation_settings,
                 )
-                corrected_values = _validate_result(_extract_json_object(correction_response))
+                corrected_values = _validate_result(_extract_json_object(correction_response), profile)
                 trace = {}
                 corrected_result = _postprocess_result(
                     corrected_values,
@@ -6354,6 +6289,9 @@ class OnekoOllamaPromptRefiner:
         moss_negative="optional",
         moss_width=1536,
         moss_height=1024,
+        krea2_detail="Automatisch",
+        krea2_variant="Turbo",
+        krea2_thinking=False,
     ):
         is_moss = _normalize_target_profile(target_profile) == "moss_image"
         if is_moss and moss_format == "layout_json":
@@ -6378,7 +6316,11 @@ class OnekoOllamaPromptRefiner:
                 fallback_mode,
                 pipeline_mode,
                 prompt_mode,
+                krea2.Settings(krea2_detail, krea2_variant, krea2_thinking),
             )
+            if _normalize_target_profile(target_profile) == "krea2":
+                negative = result[1] if krea2_variant == "RAW" else ""
+                return (result[0], negative, *result[2:])
             if is_moss:
                 return _format_moss_result(
                     result, moss_format, moss_negative, moss_width, moss_height,
@@ -6420,6 +6362,9 @@ class OnekoOllamaPromptRefiner:
         moss_negative="optional",
         moss_width=1536,
         moss_height=1024,
+        krea2_detail="Automatisch",
+        krea2_variant="Turbo",
+        krea2_thinking=False,
     ):
         pipeline = _normalize_pipeline_mode(pipeline_mode)
         digest = hashlib.sha256()
@@ -6453,6 +6398,8 @@ class OnekoOllamaPromptRefiner:
             if moss_format == "layout_json":
                 options += (moss_width, moss_height)
             digest.update(json.dumps(options).encode("utf-8"))
+        if _normalize_target_profile(target_profile) == "krea2":
+            digest.update(json.dumps((krea2_detail, krea2_variant, krea2_thinking)).encode("utf-8"))
         return digest.hexdigest()
 
 

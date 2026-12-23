@@ -6,6 +6,8 @@ import re
 import urllib.error
 import urllib.request
 
+from . import krea2_prompt as krea2
+
 import numpy as np
 from PIL import Image
 
@@ -35,7 +37,7 @@ DEFAULT_OLLAMA_VISION_MODEL = "user-v4/joycaption-beta"
 ALPHA_TWO_OLLAMA_MODEL = "hf.co/Jobaar/Llama-JoyCaption-Alpha-Two-GGUF:F16"
 DEFAULT_OLLAMA_CONTEXT_LENGTH = 4096
 DEFAULT_RESIZE_LONG_EDGE = 1024
-CAPTION_MODES = ("natural_caption", "danbooru_tags", "pony_source", "refiner_seed")
+CAPTION_MODES = ("natural_caption", "danbooru_tags", "pony_source", "refiner_seed", "krea2")
 OUTPUT_KEYS = ("caption", "tags", "text_seed", "report", "hiresfix_text")
 
 VISION_OUTPUT_SCHEMA = {
@@ -306,6 +308,15 @@ def _build_mode_instruction(caption_mode):
 
 
 def _build_generation_prompt(caption_mode, custom_instruction):
+    if caption_mode == "krea2":
+        return (
+            "Describe the visible image for Krea 2. " + krea2.CAPTION +
+            " Count the shapes and subjects and preserve their positions from the viewer's perspective. "
+            "Quote legible lettering exactly. Omit illegible text. No guesses. "
+            "Return JSON only. caption is the finished prompt, text_seed a short factual description, "
+            "tags a compact list of visible concepts, hiresfix_text describes visible textures and edges "
+            "only, report briefly states any uncertainty.\n" + str(custom_instruction).strip()
+        )
     extra = str(custom_instruction).strip() or "(none)"
     return f"""Describe the provided image for an image-generation workflow.
 
@@ -403,6 +414,8 @@ def _request_ollama_caption(
 
 
 def _fallback_from_raw(raw_response, caption_mode, batch_size, original_size, encoded_size, error_message):
+    if caption_mode == "krea2":
+        raise RuntimeError(f"Krea 2 caption unavailable after repair: {error_message}")
     raw = _clean_text(raw_response)
     caption = raw or "Ollama did not return a usable caption."
     text_seed = _clean_seed_text(raw) or "image caption unavailable"
@@ -424,6 +437,11 @@ def _fallback_from_raw(raw_response, caption_mode, batch_size, original_size, en
 def _postprocess_result(values, caption_mode, batch_size, original_size, encoded_size):
     caption_mode = _normalize_caption_mode(caption_mode)
     caption = _clean_text(values.get("caption", ""))
+    if caption_mode == "krea2":
+        caption = krea2.normalize(values.get("caption", ""))
+        if not caption:
+            raise ValueError("Krea 2 requires a visible subject in caption.")
+        krea2.validate(caption, "")
     tags = _clean_tags(values.get("tags", ""), caption_mode)
     text_seed = _clean_seed_text(values.get("text_seed", ""))
 
@@ -435,6 +453,10 @@ def _postprocess_result(values, caption_mode, batch_size, original_size, encoded
         caption = _clean_text(text_seed)
     hiresfix_text = _build_hiresfix_text(caption, tags, text_seed, values.get("hiresfix_text", ""))
 
+    if caption_mode == "krea2":
+        # Preserve typography and counts on the path into the prompt refiner.
+        text_seed = caption
+        hiresfix_text = krea2.normalize(values.get("hiresfix_text", "")) or caption
     report = _clean_text(values.get("report", "Captioned image with Ollama vision model."))
     batch_note = f" Used first image of batch size {batch_size}." if batch_size > 1 else ""
     size_note = f" Image {original_size[0]}x{original_size[1]} encoded as {encoded_size[0]}x{encoded_size[1]}."
@@ -473,7 +495,7 @@ class OnekoOllamaVisionCaptioner:
                     CAPTION_MODES,
                     {
                         "default": "refiner_seed",
-                        "tooltip": "Caption style and output formatting profile.",
+                        "tooltip": "Krea 2 returns the same image description with lettering in caption and text_seed.",
                     },
                 ),
                 "seed": (
@@ -599,8 +621,8 @@ class OnekoOllamaVisionCaptioner:
                 repair_response = _request_ollama_caption(
                     ollama_url,
                     ollama_model,
-                    _build_repair_prompt(raw_response),
-                    None,
+                    _build_repair_prompt(raw_response) + ("\n" + prompt if caption_mode == "krea2" else ""),
+                    image_b64 if caption_mode == "krea2" else None,
                     int(seed) + 1,
                     0.0,
                     1.0,
