@@ -4,7 +4,7 @@
 
 Öffne [oneko_save_image.json](oneko_save_image.json) und klicke auf **Run**. Zwei Farbflächen landen als einzelne Dateien in `output/Oneko/Test`. Das Beispiel braucht kein Modell. Klicke auf die Vorschau und blättere mit **←** und **→**. Der Dateiname öffnet das Original.
 
-**Verlauf** zeigt die Position und die Anzahl der Bilder im aktuellen Tab je Workflow, Node und Präfix. Du kannst auch nach Bild 50 bis zum ersten Eintrag zurückblättern. Bei knappem Browserspeicher kann der Verlauf nach dem Neuladen kürzer sein. Beim Schließen des Tabs kann er enden. Alle gespeicherten Dateien bleiben im Ausgabeordner.
+**Letzte 10 Bilder** zeigt die Position innerhalb der zehn neuesten Einträge pro Tab, Workflow, Node und Präfix. Bei 10 / 10 rückt jedes neue Bild ans Ende und ersetzt den ältesten Eintrag in der Vorschau. Bei knappem Browserspeicher kann der Verlauf nach dem Neuladen kürzer sein. Beim Schließen des Tabs kann er enden. Alle gespeicherten Dateien bleiben im Ausgabeordner.
 
 Für eigene Bilder verbinde `IMAGE` vom VAE Decode mit `images`. Trage bei `filename_prefix` beispielsweise `bild/moss_04` ein oder verbinde dort deinen String. Für dynamische String-Quellen wird der Verlauf nach der angeschlossenen Node gruppiert. Den unveränderten IMAGE-Batch kannst du am Ausgang weiterverwenden. Bei jedem Auftrag speichert die Node erneut, auch bei gleichem Seed.
 
@@ -26,7 +26,7 @@ Beide Vorlagen erzeugen die Farbreferenzen im Workflow. Der Kreis links erhält 
 | Präprompt | Sechs einzelne englische Texte liefern die Vorgaben für die gleichnamigen Eingänge des Refiners. |
 | Beides | Alle sieben Texte entstehen aus derselben Bildanalyse in einer gemeinsamen Antwort. |
 
-Die Kabel bleiben beim Umschalten erhalten. ComfyUI überspringt Zweige, die einen inaktiven Ausgang benötigen. Bei einem aktiven Präprompt bleiben unbelegte Felder als leere Texte nutzbar.
+Ein orangefarbener Hinweis über der Node warnt, wenn ein verbundener Ausgang im gewählten Modus inaktiv ist. Bei gemischter Verkabelung aktiviert **Beides** alle Ausgänge. Wenn ein Kabel den Ausgabemodus vorgibt, entfällt die Prüfung im Browser. Die Kabel bleiben beim Umschalten erhalten. ComfyUI überspringt Zweige, die einen inaktiven Ausgang benötigen. Bei einem aktiven Präprompt bleiben unbelegte Felder als leere Texte nutzbar.
 
 **Präprompt-Füllung** wirkt in **Präprompt** und **Beides**. **Nur Vorgaben** lässt Bereiche ohne Angaben leer. **Alle Felder ergänzen** ergänzt fehlende Gestaltung und Umgebung zur vorhandenen Handlung. Für eine möglichst enge Bindung an die Szene wählst du im Refiner zusätzlich `prompt_mode=strict`.
 

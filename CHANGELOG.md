@@ -2,6 +2,11 @@
 
 ## Noch nicht veröffentlicht
 
+## 0.7.2 — 2026-12-25
+
+- **Ollama Reference Prompt** warnt bei verbundenen, inaktiven Ausgängen und empfiehlt den passenden Ausgabemodus.
+- **Save Image** zeigt ausdrücklich die letzten zehn Bilder an. Alle Dateien bleiben erhalten.
+
 ## 0.7.1 — 2026-12-25
 
 - **Save Image (Oneko)** zeigt im laufenden Tab auch über 50 Bilder hinaus den gesamten Vorschauverlauf an. Die bisherige Grenze betraf nur die Anzeige. Nach dem Update den Browser-Tab neu laden.

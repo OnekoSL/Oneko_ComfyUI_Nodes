@@ -48,28 +48,36 @@ function batch(start, length) {
     })) };
 }
 
-test("the viewer keeps all files across frame 50, repeated events, batches and reloads", () => {
+test("the viewer labels and keeps the latest ten across batches, repeated events and reloads", () => {
     const storage = new Map();
     const { node, fields } = viewer(storage);
     for (let i = 1; i <= 51; i++) node.onExecuted(batch(i, 1));
-    assert.equal(fields.span.textContent, "Verlauf 51 / 51");
+    assert.equal(fields.span.textContent, "Letzte 10 Bilder · 10 / 10");
+    assert.equal(fields.a.textContent, "51.png");
     node.onExecuted(batch(52, 60));
     node.onExecuted(batch(52, 60));
     const restored = viewer(storage);
-    assert.equal(restored.fields.span.textContent, "Verlauf 111 / 111");
-    for (let i = 111; i > 1; i--) restored.back.onclick();
-    assert.equal(restored.fields.a.textContent, "1.png");
+    assert.equal(restored.fields.span.textContent, "Letzte 10 Bilder · 10 / 10");
+    assert.equal(restored.fields.a.textContent, "111.png");
+    for (let i = 0; i < 9; i++) restored.back.onclick();
+    assert.equal(restored.fields.a.textContent, "102.png");
     assert.equal(restored.back.disabled, true);
     restored.next.onclick();
-    assert.equal(restored.fields.a.textContent, "2.png");
+    assert.equal(restored.fields.a.textContent, "103.png");
+});
+
+test("old session data is trimmed on reload", () => {
+    const storage = new Map([['oneko.saved:["workflow",1,"serie"]', JSON.stringify(batch(1, 150).images)]]);
+    assert.equal(viewer(storage).fields.a.textContent, "150.png");
+    assert.equal(JSON.parse([...storage.values()][0]).length, 10);
 });
 
 test("a full session cache keeps recent paths without truncating the live viewer", () => {
     const storage = new Map();
-    const { node, fields } = viewer(storage, 10);
+    const { node, fields } = viewer(storage, 5);
     node.onExecuted(batch(1, 80));
-    assert.equal(fields.span.textContent, "Verlauf 80 / 80");
-    const restored = viewer(storage, 10);
+    assert.equal(fields.span.textContent, "Letzte 10 Bilder · 10 / 10");
+    const restored = viewer(storage, 5);
     assert.equal(restored.fields.a.textContent, "80.png");
-    assert.equal(restored.fields.span.textContent, "Verlauf 10 / 10");
+    assert.equal(restored.fields.span.textContent, "Letzte 10 Bilder · 5 / 5");
 });

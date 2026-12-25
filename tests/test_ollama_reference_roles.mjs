@@ -5,6 +5,39 @@ import { migrateReferenceInputs, preserveReferenceRoles, showReferenceHelp } fro
 const roles = ["Motiv", "Hintergrund", "Style", "Szene", "Person", "Farbpalette",
     "Licht", "Gesicht", "Pose", "Kleidung", "Kameraperspektive", "Bildaufbau"];
 
+test("output warning follows mode, restored connections and disconnected cables", async t => {
+    globalThis.LGraphBadge = class { constructor(options) { Object.assign(this, options); } };
+    t.after(() => { delete globalThis.LGraphBadge; });
+    const mode = { name: "output_mode", value: "Präprompt" };
+    const other = { text: "other" };
+    const node = {
+        widgets: [{ name: "references" }, mode], badges: [other],
+        outputs: [{ name: "prompt", links: [0] }, { name: "word_salad", links: [] }],
+        onConnectionsChange() { return 42; },
+    };
+    preserveReferenceRoles(node, () => false);
+    assert.match(node.badges[1].text, /prompt inaktiv → Prompt/);
+    assert.equal(node.onConnectionsChange(), 42);
+    node.outputs[1].links.push(1);
+    await Promise.resolve();
+    assert.match(node.badges[1].text, /Beides/);
+    mode.value = "Beides";
+    mode.callback(mode.value);
+    assert.deepEqual(node.badges, [other]);
+    mode.value = "Prompt";
+    mode.callback(mode.value);
+    assert.match(node.badges[1].text, /word_salad inaktiv → Beides/);
+    node.outputs[0].links = null;
+    node.onConfigure();
+    await Promise.resolve();
+    assert.match(node.badges[1].text, /Präprompt wählen/);
+    node.outputs[1].links = [];
+    node.onConnectionsChange();
+    await Promise.resolve();
+    assert.deepEqual(node.badges, [other]);
+    assert.equal(mode.value, "Prompt");
+});
+
 function settingsNode(values) {
     const widgets = Object.entries({ references: "2 Bilder", ...values }).map(([name, value]) => ({ name, value }));
     const node = { widgets };

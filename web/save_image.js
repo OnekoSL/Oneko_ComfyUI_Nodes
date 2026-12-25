@@ -2,6 +2,7 @@ import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 
 const viewers = new WeakMap();
+const historyLimit = 10;
 
 function prefixFor(node) {
     const slot = node.inputs.findIndex(input => input.name === "filename_prefix");
@@ -43,7 +44,7 @@ function createViewer(node) {
         </style>
         <header><strong role="status">Bereit</strong>
             <button type="button" aria-label="Vorheriges Bild" title="Vorheriges Bild (←)">←</button>
-            <span title="Position im Verlauf dieses Tabs">Verlauf 0 / 0</span>
+            <span title="Nur die Vorschau ist begrenzt. Alle Dateien bleiben im Ausgabeordner."></span>
             <button type="button" aria-label="Nächstes Bild" title="Nächstes Bild (→)">→</button>
         </header>
         <section></section>
@@ -65,7 +66,7 @@ function createViewer(node) {
         index = i;
         back.disabled = i <= 0;
         next.disabled = i >= history.length - 1;
-        position.textContent = "Verlauf " + (i + 1) + " / " + history.length;
+        position.textContent = "Letzte " + historyLimit + " Bilder · " + (i + 1) + " / " + history.length;
         const item = history[i];
         if (!item) {
             report("Bereit");
@@ -119,13 +120,16 @@ function createViewer(node) {
         history = [];
         try {
             const cached = JSON.parse(sessionStorage.getItem("oneko.saved:" + key));
-            if (Array.isArray(cached)) history = cached;
+            if (Array.isArray(cached)) {
+                history = cached.slice(-historyLimit);
+                if (cached.length > historyLimit) remember();
+            }
         } catch { /* Storage is optional in private sessions. */ }
         show(history.length - 1);
     }
 
     function remember() {
-        // Keep the full live history. Only shorten the reload cache if the browser runs out of space.
+        // A nearly full session cache may have room for fewer than ten paths.
         let entries = history;
         while (entries.length) {
             try {
@@ -147,7 +151,7 @@ function createViewer(node) {
         if (!prefix.startsWith("link:") && items[0].oneko.prefix !== prefix) return;
         restore();
         const incoming = new Set(items.map(pathOf));
-        history = history.filter(item => !incoming.has(pathOf(item))).concat(items);
+        history = history.filter(item => !incoming.has(pathOf(item))).concat(items).slice(-historyLimit);
         remember();
         show(history.length - 1);
     }

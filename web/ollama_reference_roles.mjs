@@ -57,6 +57,33 @@ const roleHelp = new Map([
 ]);
 
 const refreshHelp = new WeakMap();
+const outputWarnings = new WeakMap();
+
+function refreshOutputWarning(node) {
+    if (!node.badges || !globalThis.LGraphBadge) return;
+    const external = node.inputs?.some(input => input.name === "output_mode" && input.link != null);
+    const mode = external ? null : node.widgets.find(w => w.name === "output_mode")?.value;
+    const prompt = node.outputs?.[0]?.links?.length;
+    const notes = node.outputs?.slice(1).filter(slot => slot.links?.length) ?? [];
+    let text = "";
+    if (mode === "Präprompt" && prompt) {
+        text = "⚠ prompt inaktiv → " + (notes.length ? "Beides" : "Prompt") + " wählen";
+    } else if (mode === "Prompt" && notes.length) {
+        const label = notes.length === 1 ? notes[0].name : "Präprompt-Ausgänge";
+        text = "⚠ " + label + " inaktiv → " + (prompt ? "Beides" : "Präprompt") + " wählen";
+    }
+    const old = outputWarnings.get(node);
+    if ((old?.text ?? "") === text) return;
+    const index = node.badges.indexOf(old);
+    if (index >= 0) node.badges.splice(index, 1);
+    outputWarnings.delete(node);
+    if (text) {
+        const badge = new globalThis.LGraphBadge({ text, bgColor: "#873900", fgColor: "#fff4d6" });
+        outputWarnings.set(node, badge);
+        node.badges.push(badge);
+    }
+    node.setDirtyCanvas?.(true, true);
+}
 const canvasMenus = new WeakMap();
 const relatedHelp = new Map([
     ["temperature", ["top_p", "top_k"]],
@@ -109,6 +136,7 @@ function installHelp(node, widget) {
     widget.callback = function (...args) {
         const result = callback?.apply(this, args);
         refresh();
+        if (name === "output_mode") refreshOutputWarning(node);
         const affected = relatedHelp.get(name);
         if (affected) {
             for (const other of node.widgets) {
@@ -249,6 +277,14 @@ export function preserveReferenceRoles(node, configuringGraph) {
         node.setSize([Math.max(node.size[0], 640), Math.max(node.size[1], 690)]);
     }
     labelReferences(node);
+    const connectionsChanged = node.onConnectionsChange;
+    node.onConnectionsChange = function (...args) {
+        const result = connectionsChanged?.apply(this, args);
+        // LiteGraph can still be updating the link arrays during the callback.
+        queueMicrotask(() => refreshOutputWarning(this));
+        return result;
+    };
+    refreshOutputWarning(node);
     const configure = node.configure;
     if (configure && node.outputs?.length === 7) {
         node.configure = function (data, ...args) {
@@ -259,6 +295,7 @@ export function preserveReferenceRoles(node, configuringGraph) {
     node.onConfigure = function (...args) {
         const result = onConfigure?.apply(this, args);
         labelReferences(this, true);
+        queueMicrotask(() => refreshOutputWarning(this));
         return result;
     };
     const value = Object.getOwnPropertyDescriptor(count, "value");
