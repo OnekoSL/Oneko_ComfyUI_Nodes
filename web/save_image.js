@@ -2,7 +2,6 @@ import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 
 const viewers = new WeakMap();
-const limit = 50;
 
 function prefixFor(node) {
     const slot = node.inputs.findIndex(input => input.name === "filename_prefix");
@@ -44,7 +43,7 @@ function createViewer(node) {
         </style>
         <header><strong role="status">Bereit</strong>
             <button type="button" aria-label="Vorheriges Bild" title="Vorheriges Bild (←)">←</button>
-            <span>0 / 0</span>
+            <span title="Position im Verlauf dieses Tabs">Verlauf 0 / 0</span>
             <button type="button" aria-label="Nächstes Bild" title="Nächstes Bild (→)">→</button>
         </header>
         <section></section>
@@ -66,7 +65,7 @@ function createViewer(node) {
         index = i;
         back.disabled = i <= 0;
         next.disabled = i >= history.length - 1;
-        position.textContent = (i + 1) + " / " + history.length;
+        position.textContent = "Verlauf " + (i + 1) + " / " + history.length;
         const item = history[i];
         if (!item) {
             report("Bereit");
@@ -125,6 +124,20 @@ function createViewer(node) {
         show(history.length - 1);
     }
 
+    function remember() {
+        // Keep the full live history. Only shorten the reload cache if the browser runs out of space.
+        let entries = history;
+        while (entries.length) {
+            try {
+                sessionStorage.setItem("oneko.saved:" + key, JSON.stringify(entries));
+                return;
+            } catch (error) {
+                if (error.name !== "QuotaExceededError") return;
+                entries = entries.slice(Math.ceil(entries.length / 2));
+            }
+        }
+    }
+
     function accept(output) {
         const items = output?.images?.filter(item => item?.oneko && item.type === "output");
         if (!items?.length || !node.graph) return;
@@ -134,10 +147,8 @@ function createViewer(node) {
         if (!prefix.startsWith("link:") && items[0].oneko.prefix !== prefix) return;
         restore();
         const incoming = new Set(items.map(pathOf));
-        history = history.filter(item => !incoming.has(pathOf(item))).concat(items).slice(-limit);
-        try {
-            sessionStorage.setItem("oneko.saved:" + key, JSON.stringify(history));
-        } catch { /* The in-memory history still works. */ }
+        history = history.filter(item => !incoming.has(pathOf(item))).concat(items);
+        remember();
         show(history.length - 1);
     }
 

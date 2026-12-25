@@ -47,6 +47,15 @@ def test_verified_batch_and_metadata(node, tmp_path, format, ext):
             assert json.loads(path.with_suffix(".workflow.json").read_text("utf-8")) == node.hidden.extra_pnginfo["workflow"]
 
 
+def test_series_continues_past_fifty_across_batches(node, tmp_path):
+    images = torch.zeros(51, 4, 5, 3)
+    saved = node.execute(images, "serie").ui["images"]
+    saved += node.execute(images[:2], "serie").ui["images"]
+    expected = [f"serie_{i:05}_.png" for i in range(1, 54)]
+    assert [item["filename"] for item in saved] == expected
+    assert sorted(path.name for path in tmp_path.iterdir()) == expected
+
+
 def test_parallel_saves_with_identical_counter_never_overwrite(node, tmp_path):
     original = tmp_path / "test_00001_.png"
     original.write_bytes(b"untouched")

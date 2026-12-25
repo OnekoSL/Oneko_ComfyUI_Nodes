@@ -2,6 +2,10 @@
 
 ## Noch nicht veröffentlicht
 
+## 0.7.1 — 2026-12-25
+
+- **Save Image (Oneko)** zeigt im laufenden Tab auch über 50 Bilder hinaus den gesamten Vorschauverlauf an. Die bisherige Grenze betraf nur die Anzeige. Nach dem Update den Browser-Tab neu laden.
+
 ## 0.7.0 — 2026-12-23
 
 Die Sammlung enthält weiterhin **51 Nodes**. Starte ComfyUI nach dem Update neu und lade den Browser-Tab neu.

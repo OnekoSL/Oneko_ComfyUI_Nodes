@@ -1,4 +1,4 @@
-# Node-Katalog: Oneko 0.7.0
+# Node-Katalog: Oneko 0.7.1
 
 Der aktuelle Quellstand enthält 51 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
@@ -230,7 +230,7 @@ Zusätzlich zu 16:9 und 21:9 stehen folgende Formate bereit. Beispielmaße gelte
 |---|---|---|
 | `OnekoSaveImage` | [Save Image (Oneko)](../nodes/save_image.py) | `IMAGE` |
 
-Die Node prüft die gespeicherten Bilddaten vor der Freigabe des Dateinamens. Sie zeigt Dateiname, Maße, Größe und den Verlauf der letzten 50 Bilder pro Tab, Workflow, Node und Präfix. [Beispiel und Formatoptionen](../examples/README.md#save-image)
+Die Node prüft die gespeicherten Bilddaten vor der Freigabe des Dateinamens. Sie zeigt Dateiname, Maße, Größe und den Bildverlauf pro Tab, Workflow, Node und Präfix. Der Verlauf zählt auch nach Bild 50 weiter. [Beispiel und Formatoptionen](../examples/README.md#save-image)
 
 ## Oneko/06 Image/Upscale
 

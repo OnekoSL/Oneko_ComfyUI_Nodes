@@ -2,7 +2,9 @@
 
 ## Save Image
 
-Öffne [oneko_save_image.json](oneko_save_image.json) und klicke auf **Run**. Zwei Farbflächen landen als einzelne Dateien in `output/Oneko/Test`. Das Beispiel braucht kein Modell. Klicke auf die Vorschau und blättere mit **←** und **→**. Der Dateiname öffnet das Original. Der Verlauf merkt sich im Browser-Tab die Pfade der letzten 50 Bilder je Workflow, Node und Präfix. Beim Schließen des Tabs kann der Verlauf enden. Die Dateien bleiben erhalten.
+Öffne [oneko_save_image.json](oneko_save_image.json) und klicke auf **Run**. Zwei Farbflächen landen als einzelne Dateien in `output/Oneko/Test`. Das Beispiel braucht kein Modell. Klicke auf die Vorschau und blättere mit **←** und **→**. Der Dateiname öffnet das Original.
+
+**Verlauf** zeigt die Position und die Anzahl der Bilder im aktuellen Tab je Workflow, Node und Präfix. Du kannst auch nach Bild 50 bis zum ersten Eintrag zurückblättern. Bei knappem Browserspeicher kann der Verlauf nach dem Neuladen kürzer sein. Beim Schließen des Tabs kann er enden. Alle gespeicherten Dateien bleiben im Ausgabeordner.
 
 Für eigene Bilder verbinde `IMAGE` vom VAE Decode mit `images`. Trage bei `filename_prefix` beispielsweise `bild/moss_04` ein oder verbinde dort deinen String. Für dynamische String-Quellen wird der Verlauf nach der angeschlossenen Node gruppiert. Den unveränderten IMAGE-Batch kannst du am Ausgang weiterverwenden. Bei jedem Auftrag speichert die Node erneut, auch bei gleichem Seed.
 
