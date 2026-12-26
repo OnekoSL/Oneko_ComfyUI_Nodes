@@ -47,7 +47,7 @@ def test_only_user_text_is_eligible(chat_tokenizer, text, expected):
     # Passing formatted input through native tokenization must not wrap it again.
     if text.startswith("<|im_start|>"):
         assert [entry[0] for entry in tokens[stream][0]] == hf.encode(text, add_special_tokens=False)
-    assert not (set(token for _, _, token in coords) & set(hf.get_added_vocab().values()))
+    assert not set(hf.added_tokens_decoder).intersection(token for _, _, token in coords)
 
 
 @pytest.mark.parametrize("text", [

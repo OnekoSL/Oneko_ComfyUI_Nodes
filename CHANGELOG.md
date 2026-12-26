@@ -2,6 +2,12 @@
 
 ## Noch nicht veröffentlicht
 
+## 0.7.3 — 2026-12-26
+
+- Sculpt und Conditioning erkennen die zusätzlichen Token des nativen Qwen2-Tokenizers von ComfyUI 0.50.0 auch ohne `get_added_vocab()`. Chatvorlagen und Steuerzeichen bleiben geschützt.
+- `highres_pyramid` verarbeitet große Rauschfelder auf NVIDIA-GPUs in kleineren Gruppen. Der DiT Block Noise Patch benötigt dadurch deutlich weniger temporären Grafikspeicher.
+- Oneko stellt `beta57` (Alpha 0,5 und Beta 0,7) auch ohne RES4LYF im KSampler bereit. Eine vorhandene Registrierung bleibt erhalten.
+
 ## 0.7.2 — 2026-12-25
 
 - **Ollama Reference Prompt** warnt bei verbundenen, inaktiven Ausgängen und empfiehlt den passenden Ausgabemodus.

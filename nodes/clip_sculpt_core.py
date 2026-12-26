@@ -128,7 +128,14 @@ def eligible_entries(tokens, stream_key, special_ids, clip=None):
         if tokenizer is None:
             return []
         # Some structural tokens (including <think>) are added but not special.
-        special_ids = set(special_ids) | set(tokenizer.get_added_vocab().values()) | set(tokenizer.all_special_ids)
+        # ComfyUI's native Qwen2Tokenizer exposes IDs as decoder keys.
+        added_ids = getattr(tokenizer, "added_tokens_decoder", None)
+        if added_ids is None:
+            get_vocab = getattr(tokenizer, "get_added_vocab", None)
+            if not callable(get_vocab):
+                return []
+            added_ids = get_vocab().values()
+        special_ids = set(special_ids).union(added_ids, tokenizer.all_special_ids)
 
     coords = []
     for batch_index, batch in enumerate(tokens[stream_key]):

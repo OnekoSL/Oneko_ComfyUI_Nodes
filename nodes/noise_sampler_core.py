@@ -806,6 +806,59 @@ def _pyramid_noise(shape, latent_image, generator, device, discount=0.7, levels=
     return noise
 
 
+_PYRAMID_CHUNK_FLOATS = 16 * 1024 * 1024  # 64 MiB of float32
+
+
+def _cuda_draw_offsets(count, group):
+    offsets = 4 * math.ceil(count / group)
+    if count * 4 > 2**31 - 1:
+        half = count // 2
+        offsets += _cuda_draw_offsets(half, group) + _cuda_draw_offsets(count - half, group)
+    return offsets
+
+
+def _cuda_pyramid_slice(count, first, size, offset, generator, group):
+    """Reproduce a flat slice of one contiguous float32 CUDA randn draw."""
+    # PyTorch's CUDA DistributionTemplates.h reserves a full draw before
+    # TensorIterator splits a >2 GiB float32 allocation into 32-bit sub-iterators.
+    # Contiguous dimensions coalesce, so a split can occur inside a plane.
+    if count * 4 > 2**31 - 1:
+        offset += 4 * math.ceil(count / group)
+        half = count // 2
+        if first + size <= half:
+            return _cuda_pyramid_slice(half, first, size, offset, generator, group)
+        if first < half:
+            left = _cuda_pyramid_slice(half, first, half - first, offset, generator, group)
+            right = _cuda_pyramid_slice(count - half, 0, first + size - half,
+                                        generator.get_offset(), generator, group)
+            return torch.cat((left, right))
+        offset += _cuda_draw_offsets(half, group)
+        return _cuda_pyramid_slice(count - half, first - half, size, offset, generator, group)
+
+    # Each full grid of CUDA threads produces four floats per thread. Re-draw
+    # the partial grid at each boundary, otherwise channel splits change seeds.
+    grid, prefix = divmod(first, group)
+    generator.set_offset(offset + 4 * grid)
+    raw = torch.randn(max(group, prefix + size), device=generator.device,
+                      dtype=torch.float32, generator=generator)
+    return raw[prefix:prefix + size]
+
+
+def _add_cuda_pyramid_level(noise, high_h, high_w, weight, generator, group):
+    area = high_h * high_w
+    planes = noise.view(-1, *noise.shape[-2:])
+    start = generator.get_offset()
+    batch = max(1, _PYRAMID_CHUNK_FLOATS // area)
+    for first in range(0, len(planes), batch):
+        target = planes[first:first + batch]
+        raw = _cuda_pyramid_slice(len(planes) * area, first * area, len(target) * area,
+                                  start, generator, group)
+        high = raw.view(-1, high_h, high_w)
+        small = _resize_last_two_dims(high, *noise.shape[-2:], mode="bilinear")
+        target.add_(small.mul_(weight))
+        del high, raw, small
+
+
 def _highres_pyramid_noise(shape, latent_image, generator, device):
     if len(shape) < 4:
         return _randn_float32(shape, latent_image, generator, device)
@@ -815,15 +868,24 @@ def _highres_pyramid_noise(shape, latent_image, generator, device):
     width = int(base_shape[-1])
     noise = _uniform_noise(shape, latent_image, generator, device)
     discount = 0.7
+    group = None
+    if noise.is_cuda and torch.version.cuda is not None:
+        props = torch.cuda.get_device_properties(noise.device)
+        group = 4 * props.multi_processor_count * props.max_threads_per_multi_processor
 
     for level in range(1, 5):
         scale = level + 1
         high_h = min(height * scale, 1024)
         high_w = min(width * scale, 1024)
         high_shape = base_shape[:-2] + [high_h, high_w]
+        if group and math.prod(high_shape) > max(group, _PYRAMID_CHUNK_FLOATS):
+            _add_cuda_pyramid_level(noise, high_h, high_w, discount ** level, generator, group)
+            continue
         high_noise = _randn_float32(high_shape, latent_image, generator, device)
         downsampled = _resize_last_two_dims(high_noise, height, width, mode="bilinear")
-        noise = noise + downsampled * (discount ** level)
+        del high_noise
+        noise.add_(downsampled.mul_(discount ** level))
+        del downsampled
 
     return noise
 

@@ -1,5 +1,9 @@
 """Curated Oneko nodes for ComfyUI."""
 
+from functools import partial
+
+import comfy.samplers
+
 from .nodes import (
     ace_song_timeline_conditioning,
     ace_song_variation_director,
@@ -85,5 +89,17 @@ for module in (
         raise RuntimeError(f"Duplicate Oneko node IDs: {sorted(duplicate_ids)}")
     NODE_CLASS_MAPPINGS.update(module.NODE_CLASS_MAPPINGS)
     NODE_DISPLAY_NAME_MAPPINGS.update(module.NODE_DISPLAY_NAME_MAPPINGS)
+
+def _register_beta57():
+    samplers = comfy.samplers
+    if "beta57" not in samplers.SCHEDULER_HANDLERS:
+        samplers.SCHEDULER_HANDLERS["beta57"] = samplers.SchedulerHandler(
+            partial(samplers.beta_scheduler, alpha=0.5, beta=0.7), use_ms=True
+        )
+    if "beta57" not in samplers.SCHEDULER_NAMES:
+        samplers.SCHEDULER_NAMES.append("beta57")
+
+
+_register_beta57()
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

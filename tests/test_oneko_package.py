@@ -7,12 +7,30 @@ from unittest.mock import patch
 import pytest
 from PIL import Image
 import torch
+import comfy.samplers
 
 from comfy_api.latest import io
 import Oneko_ComfyUI_Nodes as package
 from Oneko_ComfyUI_Nodes.nodes import load_image_with_subfolders as loader
 from Oneko_ComfyUI_Nodes.nodes import noise_sampler_core as noise
 from Oneko_ComfyUI_Nodes.tools.migrate_workflow import migrate_workflow
+
+
+@pytest.mark.parametrize("steps", [1, 8, 30, 100])
+def test_beta57_matches_core_beta(steps):
+    sampling = type("Sampling", (), {"sigmas": torch.linspace(0.01, 12, 1000)})()
+    assert comfy.samplers.KSampler.SCHEDULERS.count("beta57") == 1
+    actual = comfy.samplers.calculate_sigmas(sampling, "beta57", steps)
+    expected = comfy.samplers.beta_scheduler(sampling, steps, alpha=0.5, beta=0.7)
+    assert torch.equal(actual, expected)
+
+
+def test_beta57_preserves_existing_registration(monkeypatch):
+    existing = object()
+    monkeypatch.setitem(comfy.samplers.SCHEDULER_HANDLERS, "beta57", existing)
+    package._register_beta57()
+    assert comfy.samplers.SCHEDULER_HANDLERS["beta57"] is existing
+    assert comfy.samplers.KSampler.SCHEDULERS.count("beta57") == 1
 
 
 def test_package_contracts_and_frontend_targets():

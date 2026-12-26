@@ -173,6 +173,20 @@ class Qwen3VL4BBalancerTests(unittest.TestCase):
 
         self.assertEqual(coords, [(0, 9, 2000), (0, 10, 2001)])
 
+    def test_native_qwen_decoder_protects_non_special_think_tokens(self):
+        clip = FakeSculptKreaClip()
+        hf = clip.tokenizer.qwen3vl_4b.tokenizer
+        clip.tokenizer.qwen3vl_4b.tokenizer = SimpleNamespace(
+            added_tokens_decoder={v: k for k, v in hf._markers.items()},
+            all_special_ids=hf.all_special_ids, encode=hf.encode, decode=hf.decode,
+        )
+        ids = [151644, 872, 198, 151667, 42, 151668, 151645]
+        tokens = {"qwen3vl_4b": [[(i, 1.0) for i in ids]]}
+        node = OnekoT5SculptEqualLengthBalancer()
+        self.assertEqual(node._eligible_entries(tokens, "qwen3vl_4b", set(), clip), [(0, 4, 42)])
+        del clip.tokenizer.qwen3vl_4b.tokenizer.added_tokens_decoder
+        self.assertEqual(node._eligible_entries(tokens, "qwen3vl_4b", set(), clip), [])
+
     def test_positive_and_negative_share_one_low_memory_search(self):
         node = OnekoT5SculptEqualLengthBalancer()
         with patch.object(

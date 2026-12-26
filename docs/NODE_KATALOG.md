@@ -1,4 +1,4 @@
-# Node-Katalog: Oneko 0.7.2
+# Node-Katalog: Oneko 0.7.3
 
 Der aktuelle Quellstand enthält 51 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 

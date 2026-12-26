@@ -1,5 +1,7 @@
 """Controlled noise must retain native endpoints, scale and batch identity."""
 
+import os
+
 import pytest
 import torch
 
@@ -13,6 +15,44 @@ from .test_moss_sampling_integration import guider, inputs, moss_model
 
 
 SEED = 20261115
+
+
+@pytest.mark.skipif(os.getenv("ONEKO_TEST_LARGE_CUDA") != "1", reason="needs 3 GiB free GPU memory")
+def test_highres_pyramid_cuda_split_inside_odd_plane():
+    # Krea2 at 1296x976, minus one channel to place the 2 GiB indexing
+    # subdivision inside a plane. Compare the boundary and the final RNG state.
+    props = torch.cuda.get_device_properties(0)
+    group = 4 * props.multi_processor_count * props.max_threads_per_multi_processor
+    rng = torch.Generator(device="cuda:0").manual_seed(SEED)
+    draw = torch.randn((1, 6143, 305, 405), device="cuda:0", generator=rng)
+    end = rng.get_offset()
+    count = draw.numel()
+    for first in (count // 2 - group, count - 2 * group):
+        actual = core._cuda_pyramid_slice(count, first, 2 * group, 0, rng, group)
+        assert torch.equal(actual, draw.flatten()[first:first + 2 * group])
+    assert rng.get_offset() == end
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("shape", [(2, 37, 31, 47), (1, 3, 17, 23, 29)])
+def test_highres_pyramid_matches_full_draws_and_next_rng_value(device, shape, monkeypatch):
+    if device == "cuda" and (not torch.version.cuda or not torch.cuda.is_available()):
+        pytest.skip("NVIDIA CUDA required")
+    # Force non-aligned channel boundaries even on small test tensors.
+    monkeypatch.setattr(core, "_PYRAMID_CHUNK_FLOATS", 256 * 1024)
+    sample = torch.empty(shape, device=device)
+    rng = torch.Generator(device=device).manual_seed(SEED)
+    expected = core._uniform_noise(shape, sample, rng, device)
+    h, w = shape[-2:]
+    for level in range(1, 5):
+        scale = level + 1
+        high = core._randn_float32((*shape[:-2], h * scale, w * scale), sample, rng, device)
+        expected = expected + core._resize_last_two_dims(high, h, w, "bilinear") * (0.7 ** level)
+    next_draw = torch.randn(17, device=device, generator=rng)
+    rng.manual_seed(SEED)
+    actual = core._highres_pyramid_noise(shape, sample, rng, device)
+    assert torch.equal(actual, expected)
+    assert torch.equal(torch.randn(17, device=device, generator=rng), next_draw)
 
 
 @pytest.mark.parametrize("profile", core.UNIVERSAL_NOISE_PROFILES)
