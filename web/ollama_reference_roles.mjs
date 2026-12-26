@@ -58,9 +58,9 @@ const roleHelp = new Map([
 
 const refreshHelp = new WeakMap();
 const outputWarnings = new WeakMap();
+const executionWarnings = new WeakMap();
 
 function refreshOutputWarning(node) {
-    if (!node.badges || !globalThis.LGraphBadge) return;
     const external = node.inputs?.some(input => input.name === "output_mode" && input.link != null);
     const mode = external ? null : node.widgets.find(w => w.name === "output_mode")?.value;
     const prompt = node.outputs?.[0]?.links?.length;
@@ -72,14 +72,19 @@ function refreshOutputWarning(node) {
         const label = notes.length === 1 ? notes[0].name : "Präprompt-Ausgänge";
         text = "⚠ " + label + " inaktiv → " + (prompt ? "Beides" : "Präprompt") + " wählen";
     }
-    const old = outputWarnings.get(node);
+    setWarning(node, outputWarnings, text);
+}
+
+function setWarning(node, warnings, text) {
+    if (!node.badges || !globalThis.LGraphBadge) return;
+    const old = warnings.get(node);
     if ((old?.text ?? "") === text) return;
     const index = node.badges.indexOf(old);
     if (index >= 0) node.badges.splice(index, 1);
-    outputWarnings.delete(node);
+    warnings.delete(node);
     if (text) {
         const badge = new globalThis.LGraphBadge({ text, bgColor: "#873900", fgColor: "#fff4d6" });
-        outputWarnings.set(node, badge);
+        warnings.set(node, badge);
         node.badges.push(badge);
     }
     node.setDirtyCanvas?.(true, true);
@@ -285,6 +290,13 @@ export function preserveReferenceRoles(node, configuringGraph) {
         return result;
     };
     refreshOutputWarning(node);
+    const executed = node.onExecuted;
+    node.onExecuted = function (message, ...args) {
+        const result = executed?.call(this, message, ...args);
+        const text = [...new Set(message?.reference_warnings)].join(" · ");
+        setWarning(this, executionWarnings, text ? "⚠ " + text : "");
+        return result;
+    };
     const configure = node.configure;
     if (configure && node.outputs?.length === 7) {
         node.configure = function (data, ...args) {
@@ -294,6 +306,7 @@ export function preserveReferenceRoles(node, configuringGraph) {
     const onConfigure = node.onConfigure;
     node.onConfigure = function (...args) {
         const result = onConfigure?.apply(this, args);
+        setWarning(this, executionWarnings, "");
         labelReferences(this, true);
         queueMicrotask(() => refreshOutputWarning(this));
         return result;

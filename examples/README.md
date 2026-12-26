@@ -28,6 +28,8 @@ Beide Vorlagen erzeugen die Farbreferenzen im Workflow. Der Kreis links erhält 
 
 Ein orangefarbener Hinweis über der Node warnt, wenn ein verbundener Ausgang im gewählten Modus inaktiv ist. Bei gemischter Verkabelung aktiviert **Beides** alle Ausgänge. Wenn ein Kabel den Ausgabemodus vorgibt, entfällt die Prüfung im Browser. Die Kabel bleiben beim Umschalten erhalten. ComfyUI überspringt Zweige, die einen inaktiven Ausgang benötigen. Bei einem aktiven Präprompt bleiben unbelegte Felder als leere Texte nutzbar.
 
+Bei **Anima** prüft die Node, ob die angeforderten Details im Prompt und in den sechs Präprompt-Feldern vorkommen. Fehlen nach einem Korrekturversuch weiterhin Details, nennt die Node sie über dem Titel und im Protokoll. Sie überspringt den unvollständigen Zweig. Im Modus **Beides** läuft der andere Zweig weiter, sofern er vollständig ist. Wenn nur der übersprungene Ausgang verbunden ist, entsteht in diesem Lauf kein Bild.
+
 **Präprompt-Füllung** wirkt in **Präprompt** und **Beides**. **Nur Vorgaben** lässt Bereiche ohne Angaben leer. **Alle Felder ergänzen** ergänzt fehlende Gestaltung und Umgebung zur vorhandenen Handlung. Für eine möglichst enge Bindung an die Szene wählst du im Refiner zusätzlich `prompt_mode=strict`.
 
 Bei **Nur Vorgaben** prüft die Node feste Positionen und deutsche oder englische Ortsangaben im Szenentext, in freien Rollen und im erkannten Bildaufbau der Rollen **Szene** und **Bildaufbau**. Für ein bestimmtes Detail oben im Bild gib zum Beispiel „oben ziehen Wolken vorbei“ ein oder wähle für eine Wolkenreferenz **Position → Oben**. Eine allgemeine Hintergrundvorlage allein belegt die vier Bildbereiche nicht.

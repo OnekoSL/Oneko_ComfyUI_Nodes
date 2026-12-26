@@ -38,6 +38,25 @@ test("output warning follows mode, restored connections and disconnected cables"
     assert.equal(mode.value, "Prompt");
 });
 
+test("incomplete outputs are flagged until the next run without replacing wiring warnings", t => {
+    globalThis.LGraphBadge = class { constructor(options) { Object.assign(this, options); } };
+    t.after(() => { delete globalThis.LGraphBadge; });
+    const node = {
+        widgets: [{ name: "references" }, { name: "output_mode", value: "Prompt" }], badges: [],
+        outputs: [{ name: "prompt", links: [0] }, { name: "word_salad", links: [1] }],
+        onExecuted(message) { assert.equal(this, node); return message; },
+    };
+    preserveReferenceRoles(node, () => false);
+    const output = { reference_warnings: ["Prompt übersprungen (dress fehlt)"] };
+    assert.equal(node.onExecuted(output), output);
+    node.onExecuted(output);
+    assert.equal(node.badges.length, 2);
+    assert.match(node.badges[1].text, /Prompt übersprungen.*dress/);
+    node.onExecuted({ reference_warnings: [] });
+    assert.equal(node.badges.length, 1);
+    assert.match(node.badges[0].text, /word_salad inaktiv/);
+});
+
 function settingsNode(values) {
     const widgets = Object.entries({ references: "2 Bilder", ...values }).map(([name, value]) => ({ name, value }));
     const node = { widgets };

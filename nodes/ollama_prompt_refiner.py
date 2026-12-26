@@ -3351,7 +3351,7 @@ MOSS_TEXT_CARRIER_PATTERN = re.compile(
 )
 
 
-def _validate_subject_counts(result_text, *sources):
+def _validate_subject_counts(result_text, *sources, fixed_people=0):
     """Reject explicit count conflicts. Separate descriptions need not denote a total."""
     expected = _person_counts(*sources)
     actual = _person_counts(result_text)
@@ -3360,6 +3360,9 @@ def _validate_subject_counts(result_text, *sources):
     category, counts = next(iter(expected.items()))
     other, observed = next(iter(actual.items()))
     if len(counts) != 1 or (category != other and "people" not in (category, other)):
+        return
+    # A partial count such as "a violinist and a woman" cannot overrule two assigned portraits.
+    if counts[0] < fixed_people and observed[0] == fixed_people:
         return
     # A category count in "one woman with her child" is not a scene total.
     if other == "people" and any(has_uncounted_people(source) for source in sources):
@@ -3485,8 +3488,8 @@ def _krea2_literals(*sources):
                                    for source in sources))
 
 
-def _validate_krea2_scene(text, *sources):
-    _validate_subject_counts(text, *sources)
+def _validate_krea2_scene(text, *sources, fixed_people=0):
+    _validate_subject_counts(text, *sources, fixed_people=fixed_people)
     krea2.validate(text, " ".join(sources), _krea2_literals(*sources))
 
 

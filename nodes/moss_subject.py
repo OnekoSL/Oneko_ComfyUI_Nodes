@@ -14,7 +14,7 @@ _PERSON_COUNT = re.compile(
     r"(?:\s+(?:single|adult|young|elderly|older|elegant|junge|junger|erwachsene|erwachsener|"
     r"elegante|eleganter|einzige|einziger|[a-z]+-haired)){0,3}\s*"
     r"(?:(?P<female>wom[ae]n|girls?|frau(?:en)?|mädchen)|(?P<male>m[ae]n|boys?|mann|männer|jungen?)|"
-    r"(?P<people>people|persons?|personen|figures?|figuren|characters?|menschen))\b", re.IGNORECASE,
+    r"(?P<people>people|persons?|personen|figures?|figuren|characters?|menschen|elf(?:en?)?|elves))\b", re.IGNORECASE,
 )
 
 

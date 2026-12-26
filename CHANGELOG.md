@@ -2,6 +2,8 @@
 
 ## Noch nicht veröffentlicht
 
+- **Ollama Reference Prompt** berücksichtigt bei Krea 2 die festen Positionen der Personen und erkennt Elfen in der Personenanzahl. Fehlen bei Anima nach einer Korrektur noch Details, zeigt die Node einen Hinweis und überspringt nur die betroffenen Ausgänge.
+
 ## 0.7.4 — 2026-12-26
 
 - Oneko lädt auch ohne installiertes TorchAudio. Beide Audio Timeline Mixer nutzen für die Umrechnung von Abtastraten die integrierte Funktion von ComfyUI. Bei älteren Versionen ohne diese Funktion wird TorchAudio erst bei der Umrechnung geladen.

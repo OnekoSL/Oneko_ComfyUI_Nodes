@@ -722,7 +722,8 @@ def _finish_anima_prompt(prompt, instruction, constrained):
     return "\n".join(filter(None, (tags, prose.lstrip())))
 
 
-def _finish_scene(result, target_profile, instruction, one_sentence, *, constrained=False):
+def _finish_scene(result, target_profile, instruction, one_sentence, *, constrained=False, fixed_people=0,
+                  skipped=None):
     """Validate each active output after trimming, while a synthesis retry is still possible."""
     fields = result if isinstance(result, dict) else {"prompt": result}
     if "prompt" in fields:
@@ -746,7 +747,7 @@ def _finish_scene(result, target_profile, instruction, one_sentence, *, constrai
                 prompt = refine_figure(instruction, prompt)
             _validate_moss_visible_text(prompt, instruction)
         if target_profile == "krea2":
-            _validate_krea2_scene(prompt, instruction)
+            _validate_krea2_scene(prompt, instruction, fixed_people=fixed_people)
         fields["prompt"] = prompt
     if "word_salad" in fields:
         if target_profile in ("moss_image", "anima"):
@@ -759,22 +760,27 @@ def _finish_scene(result, target_profile, instruction, one_sentence, *, constrai
             for key in REFINER_KEYS:
                 if key != "style_anchor":
                     fields[key] = krea2.normalize(fields[key], literals)
-            _validate_krea2_scene("\n".join(fields[key] for key in REFINER_KEYS), instruction)
+            _validate_krea2_scene("\n".join(fields[key] for key in REFINER_KEYS), instruction,
+                                  fixed_people=fixed_people)
         if target_profile == "anima":
             validate_anima_counts(fields["style_anchor"], fields["word_salad"], "", instruction)
     if target_profile == "anima" and not (one_sentence or constrained):
-        outputs = [fields["prompt"]] if "prompt" in fields else []
-        if "word_salad" in fields:
-            outputs.append("\n".join(fields[key] for key in REFINER_KEYS))
-        for caption in outputs:
-            missing = missing_details(instruction, caption)
-            if missing:
-                raise ValueError("Anima caption omitted requested details: " + ", ".join(missing))
         if "prompt" in fields and "\n" not in fields["prompt"] and fields["prompt"].islower() and (
             fields["prompt"].count(",") >= 5 and not fields["prompt"].endswith((".", "!", "?"))
         ):
             raise ValueError("Anima requires a short tag line followed by English sentences")
-    return fields if isinstance(result, dict) else fields["prompt"]
+        for label, keys in (("Prompt", ("prompt",)), ("Präprompt", REFINER_KEYS)):
+            if keys[0] not in fields:
+                continue
+            missing = missing_details(instruction, "\n".join(fields[key] for key in keys))
+            if not missing:
+                continue
+            if skipped is None:
+                raise ValueError("Anima caption omitted requested details: " + ", ".join(missing))
+            skipped.append(f"{label} übersprungen – fehlende Details ({', '.join(missing)})")
+            for key in keys:
+                del fields[key]
+    return fields if isinstance(result, dict) else fields.get("prompt")
 
 
 def _finish_compact_moss_notes(values, max_chars):
@@ -842,7 +848,7 @@ def _chat_text(ollama_url, model, message, field, options, *, system=None, max_c
             # Some compatible servers ignore JSON schema constraints.
             for key in empty:
                 result[key] = ""
-            return postprocess(result) if postprocess else result
+            return postprocess(result, retry=bool(attempt)) if postprocess else result
         except (KeyError, TypeError, ValueError) as error:
             if attempt:
                 raise RuntimeError(f"Ollama {model} – ungültige Antwort für {field} auch nach Korrektur: {error}") from error
@@ -988,6 +994,9 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
             if target_profile == "moss_image":
                 max_chars += sum(len(text) + 2 for text in _moss_visible_literals(instruction))
 
+        fixed_people = len({pos for _, role, _, pos in frames if role == "Person" and pos})
+        skipped = []
+
         def compose(mode, notes, refiner_inputs=None):
             field = {"Prompt": "prompt", "Präprompt": "preprompt", "Beides": "both"}[mode]
             system = (
@@ -1005,7 +1014,7 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
             if mode != "Präprompt" and max_chars:
                 system += " Keep the action, subjects and positions in the compact output."
             request = _scene_message(instruction, notes, target_profile, guidance, mode, fill_mode, detail_level)
-            if refiner_inputs is not None:
+            if refiner_inputs:
                 request["content"] += ("\n\nMatch the composition of these scene notes in the finished prompt:\n"
                                        + json.dumps(refiner_inputs, ensure_ascii=False))
             nonempty = empty = ()
@@ -1013,11 +1022,13 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                 nonempty, empty = _note_requirements(instruction, notes, fill_mode)
             compact_notes = (mode != "Prompt" and detail_level == "Kompakt" and not requested_length
                              and not MOSS_QUOTED_PATTERN.search(instruction))
-            def finish(value):
+
+            def finish(value, *, retry):
                 if compact_notes and target_profile == "moss_image":
                     _finish_compact_moss_notes(value, max_chars)
                 result = _finish_scene(value, target_profile, instruction, one_sentence,
-                                       constrained=bool(requested_length or max_chars))
+                                       constrained=bool(requested_length or max_chars), fixed_people=fixed_people,
+                                       skipped=skipped if retry else None)
                 if (target_profile == "krea2" and len(notes) == 1 and notes[0]["role"] in ("Motiv", "Szene")
                         and not notes[0].get("placement") and not instruction):
                     if isinstance(result, str) or "prompt" in result:
@@ -1031,7 +1042,9 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                                 system=system, max_chars=max_chars if mode != "Präprompt" else None,
                                 nonempty=nonempty, empty=empty, compact_notes=compact_notes,
                                 postprocess=finish)
-            return {"prompt": result} if field == "prompt" else result
+            if field == "prompt":
+                return {} if result is None else {"prompt": result}
+            return result
 
         try:
             notes = _observe_scene(frames, instruction, ollama_url, ollama_model, options,
@@ -1054,7 +1067,10 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                 logging.warning("Ollama Reference Prompt: %s", unload_error)
             raise
         _unload_ollama_model(ollama_url, ollama_model)
-        return io.NodeOutput(*(values[key] if key in values else ExecutionBlocker(None) for key in OUTPUT_KEYS))
+        for warning in skipped:
+            logging.warning("Ollama Reference Prompt: %s", warning)
+        return io.NodeOutput(*(values[key] if key in values else ExecutionBlocker(None) for key in OUTPUT_KEYS),
+                             ui={"reference_warnings": skipped})
 
 
 NODE_CLASS_MAPPINGS = {"OnekoOllamaReferencePrompt": OnekoOllamaReferencePrompt}

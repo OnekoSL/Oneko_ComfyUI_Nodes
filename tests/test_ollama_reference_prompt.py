@@ -400,7 +400,7 @@ def test_moss_checks_the_finished_sentence_without_repeating_image_analysis(offl
     ref._unload_ollama_model.assert_called_once()
 
 
-@pytest.mark.parametrize("profile", ["moss_image", "anima"])
+@pytest.mark.parametrize("profile", ["moss_image", "anima", "krea2"])
 def test_clear_subject_count_change_triggers_correction(offline, profile):
     correct = "One woman stands on the left in a snowy forest."
     offline.side_effect = [_response({"prompt": "Two women stand in a snowy forest."}),
@@ -410,6 +410,93 @@ def test_clear_subject_count_change_triggers_correction(offline, profile):
     assert result[0] == correct
     assert offline.call_count == 2
     assert all(call.args[1]["options"]["seed"] == 43 for call in offline.call_args_list)
+
+
+@pytest.mark.parametrize("role", ["Elfe", "Geigerin"])
+def test_krea2_two_fixed_people_are_not_a_single_woman(offline, role):
+    refs = {"image_1": image(1), "role_1": "Person", "position_1": "Links",
+            "image_2": image(0), "role_2": "Kleidung", "position_2": "Links",
+            "image_3": image(2), "role_3": "Person", "position_3": "Rechts"}
+    caption = "Two women stand in a clearing, one on the left and one on the right."
+    offline.side_effect = [
+        _response({"face": "oval", "hair": "red"}),
+        _response({"details": "blue coat", "source_only": ""}),
+        _response({"face": "round", "hair": "gray"}),
+        _response(_notes(prompt=caption, word_salad=caption)),
+    ]
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        f"Im Wald links steht eine {role} und rechts eine Frau.", "vision", "krea2", refs,
+        output_mode="Beides").result
+    assert result[:2] == (caption, caption)
+    assert offline.call_count == 4
+
+
+def test_krea2_partial_count_in_text_only_scene():
+    caption = "Two women stand together under an oak tree."
+    assert ref._finish_scene(caption, "krea2", "Eine Elfe und eine Frau am Baum.", False) == caption
+
+
+@pytest.mark.parametrize("second_role,position", [("Person", "Links"), ("Kleidung", "Rechts"),
+                                                    ("Person", "Automatisch")])
+def test_krea2_only_distinct_fixed_people_count(offline, second_role, position):
+    refs = {"image_1": image(0), "role_1": "Person", "position_1": "Links",
+            "image_2": image(1), "role_2": second_role, "position_2": position}
+    portrait = _response({"face": "oval", "hair": "red"})
+    detail = _response({"details": "blue coat", "source_only": ""})
+    offline.side_effect = [portrait, portrait if second_role == "Person" else detail,
+                           _response({"prompt": "Two women stand in a forest."}),
+                           _response({"prompt": "One woman stands in a forest."})]
+    result = ref.OnekoOllamaReferencePrompt.execute("Eine Frau im Wald.", "vision", "krea2", refs)
+    assert result.result[0] == "One woman stands in a forest."
+    assert offline.call_count == 4
+
+
+def test_anima_detail_repair_preserves_the_corrected_prompt(offline):
+    complete = "A red dress hangs in the window."
+    offline.side_effect = [_response({"prompt": "Red fabric hangs in the window."}),
+                           _response({"prompt": complete})]
+    output = ref.OnekoOllamaReferencePrompt.execute(complete, "text", "anima", {}, seed=42)
+    assert output.result[0] == complete
+    assert not output.ui["reference_warnings"]
+    assert offline.call_count == 2
+    assert "dress" in offline.call_args.args[1]["messages"][-1]["content"]
+    assert all(call.args[1]["options"]["seed"] == 42 for call in offline.call_args_list)
+
+
+@pytest.mark.parametrize("detail", ["dress", "leather"])
+def test_anima_repeated_omission_skips_output_with_warning(offline, caplog, detail):
+    offline.return_value = _response({"prompt": "A store window faces the street."})
+    result = ref.OnekoOllamaReferencePrompt.execute(f"A store window displaying {detail}.", "text", "anima", {})
+    assert all(isinstance(out, ExecutionBlocker) and out.message is None for out in result.result)
+    warning, = result.ui["reference_warnings"]
+    assert "Prompt übersprungen" in warning and detail in warning and warning in caplog.text
+    assert offline.call_count == 2
+    ref._unload_ollama_model.assert_called_once()
+
+
+@pytest.mark.parametrize("missing", ["prompt", "word_salad"])
+def test_anima_missing_details_skip_only_incomplete_branch(offline, missing):
+    scene = "A leather bag rests on a bench."
+    fields = _notes(prompt=scene, word_salad=scene, left="", right="")
+    fields[missing] = "A bag rests on a bench."
+    offline.return_value = _response(fields)
+    output = ref.OnekoOllamaReferencePrompt.execute(scene, "text", "anima", {}, output_mode="Beides")
+    if missing == "prompt":
+        assert isinstance(output.result[0], ExecutionBlocker)
+        assert output.result[1:] == tuple(fields[k] for k in ref.REFINER_KEYS)
+    else:
+        assert output.result[0] == scene
+        assert all(isinstance(out, ExecutionBlocker) for out in output.result[1:])
+    assert len(output.ui["reference_warnings"]) == 1
+    assert "leather" in output.ui["reference_warnings"][0]
+
+
+def test_anima_missing_detail_does_not_hide_invalid_correction(offline):
+    offline.side_effect = [_response({"prompt": "A shop window."}),
+                           _response({"prompt": "solo, flowers, rain, shop, window, sky"})]
+    with pytest.raises(RuntimeError, match="English sentences"):
+        ref.OnekoOllamaReferencePrompt.execute("A leather bag in the window.", "text", "anima", {})
+    ref._unload_ollama_model.assert_called_once()
 
 
 def test_moss_reference_removes_redundant_introduction_from_both_outputs(offline):
