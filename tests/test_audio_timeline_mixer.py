@@ -1,7 +1,9 @@
 import math
+import runpy
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 
@@ -31,6 +33,17 @@ def _settings(**overrides):
 
 
 class AudioTimelineMixerContractTests(unittest.TestCase):
+    def test_import_without_torchaudio(self):
+        with patch.dict(sys.modules, {"torchaudio": None, "torchaudio.functional": None}):
+            module = runpy.run_path(mixer.__file__)
+            self.assertIn("OnekoAudioTimelineMixer5", module["NODE_CLASS_MAPPINGS"])
+            if "comfy.audio" in sys.modules:
+                audio, _, _ = module["OnekoAudioTimelineMixer5"]().mix_audio(
+                    audio_1=_audio([0.1] * 441, sample_rate=44100),
+                    **_settings(sample_rate_mode="48000"),
+                )
+                self.assertEqual(audio["waveform"].shape[-1], 480)
+
     def test_registration_and_public_contract(self):
         self.assertIs(
             mixer.NODE_CLASS_MAPPINGS["OnekoAudioTimelineMixer5"],

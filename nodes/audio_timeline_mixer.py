@@ -1,7 +1,17 @@
 import math
 
 import torch
-import torchaudio
+
+try:
+    from comfy.audio import resample
+except ModuleNotFoundError as exc:
+    if exc.name != "comfy.audio":
+        raise
+
+    # Older ComfyUI builds provided resampling through TorchAudio.
+    def resample(waveform, orig_freq, new_freq):
+        from torchaudio.functional import resample as legacy_resample
+        return legacy_resample(waveform, orig_freq, new_freq)
 
 
 CHANNEL_COUNT = 5
@@ -277,7 +287,7 @@ def mix_tracks(
         waveform = track["waveform"].to(device=target_device, dtype=target_dtype)
         changes = []
         if track["sample_rate"] != target_sample_rate:
-            waveform = torchaudio.functional.resample(
+            waveform = resample(
                 waveform,
                 track["sample_rate"],
                 target_sample_rate,

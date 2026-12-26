@@ -2,6 +2,10 @@
 
 ## Noch nicht veröffentlicht
 
+## 0.7.4 — 2026-12-26
+
+- Oneko lädt auch ohne installiertes TorchAudio. Beide Audio Timeline Mixer nutzen für die Umrechnung von Abtastraten die integrierte Funktion von ComfyUI. Bei älteren Versionen ohne diese Funktion wird TorchAudio erst bei der Umrechnung geladen.
+
 ## 0.7.3 — 2026-12-26
 
 - Sculpt und Conditioning erkennen die zusätzlichen Token des nativen Qwen2-Tokenizers von ComfyUI 0.50.0 auch ohne `get_added_vocab()`. Chatvorlagen und Steuerzeichen bleiben geschützt.
