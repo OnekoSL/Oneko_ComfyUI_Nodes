@@ -61,11 +61,11 @@ const modes = {
 
 const positions = {
     Automatisch: ["Dein Szenentext bestimmt die Position im Zielbild.", "Für allgemeine Vorlagen wie Licht, Stil und Hintergrund oder wenn du die Position im Text beschreibst."],
-    Links: ["Platziert die Merkmale aus Betrachtersicht links im Zielbild.", "Wähle für Person, Pose und Kleidung der linken Figur jeweils Links."],
-    Rechts: ["Platziert die Merkmale aus Betrachtersicht rechts im Zielbild.", "Wähle für Person, Pose und Kleidung der rechten Figur jeweils Rechts."],
+    Links: ["Platziert die Merkmale aus Betrachtersicht links im Zielbild.", "Wähle für Person, Gesichtsausdruck, Pose und Kleidung der linken Figur jeweils Links."],
+    Rechts: ["Platziert die Merkmale aus Betrachtersicht rechts im Zielbild.", "Wähle für Person, Gesichtsausdruck, Pose und Kleidung der rechten Figur jeweils Rechts."],
     Oben: ["Ordnet die Merkmale dem oberen Bildbereich zu.", "Für Himmel, Wolken oder eine Lichtquelle am oberen Bildrand."],
     Unten: ["Ordnet die Merkmale dem unteren Bildbereich zu.", "Für den Boden, Spiegelungen oder Details am unteren Bildrand."],
-    Mitte: ["Platziert die Merkmale in der Bildmitte. Der Refiner erhält sie über word_salad.", "Für eine zentrale Figur. Wähle Mitte auch bei ihrer Pose und Kleidung."],
+    Mitte: ["Platziert die Merkmale in der Bildmitte. Der Refiner erhält sie über word_salad.", "Für eine zentrale Figur. Wähle Mitte auch bei Gesichtsausdruck, Pose und Kleidung."],
 };
 
 function samplingHelp(name, value, read) {

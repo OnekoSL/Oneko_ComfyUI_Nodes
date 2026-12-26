@@ -1,8 +1,13 @@
 # Changelog
 
-## Noch nicht veröffentlicht
+## 0.7.5 — 2026-12-26
 
-- **Ollama Reference Prompt** berücksichtigt bei Krea 2 die festen Positionen der Personen und erkennt Elfen in der Personenanzahl. Fehlen bei Anima nach einer Korrektur noch Details, zeigt die Node einen Hinweis und überspringt nur die betroffenen Ausgänge.
+Die Änderungen betreffen **Ollama Reference Prompt**. Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu.
+
+- Mit **Gesichtsausdruck** kannst du das Porträt und die Mimik einer Figur aus verschiedenen Vorlagen übernehmen. Wähle für beide dieselbe Position. Erkennt Ollama keine Mimik, überspringt die Node die Vorlage mit einem Hinweis. [Beispiele für die Rollen](examples/README.md#ollama-reference-prompt)
+- **Style** beschreibt die Darstellungstechnik der Vorlage genauer. Mit **Automatisch** hat sie im gesamten Bild Vorrang vor losen Stilbegriffen. Eine feste Position beschränkt den Stil auf einen Bereich.
+- Bei **Krea 2** berücksichtigt die Prüfung der Personenzahl feste Positionen und zählt auch Elfen mit.
+- Fehlen bei **Anima** nach dem Korrekturversuch noch Details, zeigt die Node einen Hinweis und überspringt nur die betroffenen Ausgänge. Die automatische Warteschlange kann weiterlaufen.
 
 ## 0.7.4 — 2026-12-26
 

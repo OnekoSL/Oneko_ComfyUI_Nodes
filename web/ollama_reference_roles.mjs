@@ -1,4 +1,4 @@
-import { settingHelp } from "./ollama_reference_help.mjs?v=1";
+import { settingHelp } from "./ollama_reference_help.mjs?v=2";
 
 const oldPeople = new Map([
     ["Person links", "Links"], ["Person mittig", "Mitte"], ["Person rechts", "Rechts"],
@@ -15,8 +15,8 @@ const roleHelp = new Map([
         "Setze deine eigene Figur zum Beispiel vor die Skyline aus der Vorlage.",
     ]],
     ["Style", [
-        "Bildmedium und Darstellungstechnik, etwa Linienführung, Pinselstrich oder fotografische Anmutung.",
-        "Gib einem neuen Motiv den Zeichenstil der Vorlage, ohne deren Figuren oder Schauplatz zu übernehmen.",
+        "Ollama beschreibt die Technik der Vorlage, etwa Konturen, Schattierung, Glanzlichter oder Filmkorn.",
+        "Automatisch gilt für das ganze Bild und hat Vorrang vor losen Stilbegriffen. Mit einer festen Position gilt der Stil nur dort.",
     ]],
     ["Szene", [
         "Schauplatz, Handlung und räumliche Beziehungen zwischen den Beteiligten.",
@@ -37,6 +37,10 @@ const roleHelp = new Map([
     ["Gesicht", [
         "Gesichtszüge und Haare der Hauptperson.",
         "Gib einer bereits vorgesehenen Figur diese Merkmale, ohne eine weitere Person hinzuzufügen.",
+    ]],
+    ["Gesichtsausdruck", [
+        "Mimik und ihre Stärke, etwa ein freudiges Lächeln oder vor Ärger zusammengezogene Brauen. Gesichtszüge und Frisur bleiben bei der Zielperson.",
+        "Wähle dieselbe Position wie bei „Person“. Bei mehreren Gesichtern im Quellbild zählt das Hauptgesicht.",
     ]],
     ["Pose", [
         "Körperhaltung, Blickrichtung, Gesten sowie die Stellung von Armen und Beinen.",

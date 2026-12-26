@@ -14,15 +14,17 @@ DETAILS = {
     "Sehr ausführlich": "Aim for 230-350 words.",
 }
 VARIANTS = ("Turbo", "RAW")
-CAPTION = (
+_CAPTION = (
     "Write a natural English image description. Begin directly with the main subject, its quantity, position "
     "and action. Describe one composition. Preserve the requested medium, including illustration, photography "
     "or graphic design. Mention shape, color, material, texture, relative size, framing and light where relevant. "
     "Keep spatial relationships and exclusions exact. Never add people, objects or lettering to fill space. "
     "Copy requested visible text verbatim in double quotes, including punctuation, case, underscores and line "
-    "breaks, and identify its surface. Do not print instructions or style cues. Avoid tags, headings, model "
+    "breaks, and identify its surface. {style_rule} Avoid tags, headings, model "
     "names, generic quality labels, repetitions and contradictory details."
 )
+CAPTION = _CAPTION.format(style_rule="Do not print instructions or style cues.")
+STYLE_CAPTION = _CAPTION.format(style_rule="Translate style cues into visible features. Omit instructions.")
 
 
 @dataclass(frozen=True)

@@ -57,8 +57,13 @@ Fahre mit der Maus über einen Eintrag in der offenen Rollenliste. Der Tooltip e
 | Person | Gesicht und Haare einer Person. Das Outfit legst du im Text oder über **Kleidung** fest. |
 | Farbpalette, Licht | Farbtöne oder Beleuchtung mit Lichtrichtung und Schatten |
 | Gesicht | Gesichtszüge und Haare für eine bereits vorgesehene Figur |
+| Gesichtsausdruck | Sichtbare Mimik und ihre Stärke an Brauen, Augen, Wangen und Mund |
 | Pose, Kleidung | Körperhaltung und Blickrichtung oder Outfit und Accessoires |
 | Kameraperspektive, Bildaufbau | Blickwinkel und Aufnahmeabstand oder Verteilung der Elemente im Bild |
+
+**Style** mit **Automatisch** gibt die Darstellung für das ganze Bild vor. Ollama soll das Medium und sichtbare Merkmale wie Linienführung, Schattenkanten oder Filmkorn auf das neue Motiv übertragen. Die Node gibt dem Stilbild Vorrang vor losen Stilbegriffen im Text. Bei **Präprompt** stehen die Merkmale in `style_anchor`. Eine feste Position begrenzt den Stil auf den jeweiligen Bereich. Die Übertragung erfolgt über Text. Zum Vergleichen kannst du eine zusätzliche Zufallsauswahl von Kunststilen auf Bypass stellen und den Ausgang `prompt` mit **Preview Any** verbinden.
+
+**Gesichtsausdruck** überträgt die Mimik des Hauptgesichts im Quellbild. Wähle zum Beispiel für das Porträt **Person → Links** und für ein zweites Bild mit einem freudigen Lächeln **Gesichtsausdruck → Links**. Eine weitere Vorlage mit **Gesichtsausdruck → Rechts** kann der rechten Figur einen verärgerten Blick geben. Die Position bezeichnet die Figur im Zielbild. Ein ausdrücklich im Szenentext gewünschter Ausdruck hat Vorrang. Erkennt Ollama keine Mimik, überspringt die Node diese Referenz mit einem Hinweis.
 
 Für zwei Porträts ersetzt du die Farbreferenzen durch **Load Image** und wählst zweimal **Person**, einmal mit **Links** und einmal mit **Rechts**. Eine weitere Referenz mit **Kleidung** und **Rechts** liefert das Outfit für die rechte Figur. In **Gewünschte Szene** genügt „Auf einer Brücke im Regen reicht die Person links der Person rechts einen gelben Papierkranich. Links ein grüner Mantel.“ Bei Handlung, Aussehen und Kleidung hat der Text Vorrang vor den Vorlagen.
 

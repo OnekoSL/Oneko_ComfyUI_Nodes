@@ -52,8 +52,8 @@ ROLE_GUIDANCE = {
     "Motiv": "The principal subject or object, its distinctive shape, appearance, materials and markings.",
     "Hintergrund": "Only the environment behind the subject, its surfaces, depth and distant features. "
                    "Exclude foreground objects and people.",
-    "Style": "Identify the actual medium first, e.g. photography or a specific illustration technique. "
-             "Give concrete visible characteristics of the rendering. Exclude subjects, lettering and setting.",
+    "Style": "Transfer the medium and distinctive rendering technique to the new scene. "
+             "Exclude the source subjects, costumes, objects, lettering, composition and setting.",
     "Szene": "The overall situation, setting, staging, activity and spatial relationships. "
              "Adapt them to the people and action in the written scene.",
     "Person": "Use this face and hair for one person. Combine with their assigned outfit and pose.",
@@ -61,6 +61,8 @@ ROLE_GUIDANCE = {
                    "Exclude light direction, materials, object names and locations.",
     "Licht": "Only light direction, softness, color temperature, highlights and shadows.",
     "Gesicht": "Apply the facial features and hair to the requested subject without adding another person.",
+    "Gesichtsausdruck": "Transfer only the visible facial expression and its intensity to the intended subject. "
+                        "Exclude identity, age, permanent facial features, hair, gaze direction and pose.",
     "Pose": "Only body posture, orientation, gesture, gaze and limb positions, independent of appearance.",
     "Kleidung": "List visible garments, fabrics and colors as short English noun phrases, at most 25 words. "
                 "Exclude the wearer's identity, body, pose and surroundings.",
@@ -70,7 +72,8 @@ ROLE_GUIDANCE = {
 }
 ATTRIBUTE_ROLES = {"Farbpalette", "Licht", "Pose", "Kameraperspektive", "Bildaufbau"}
 PORTRAIT_ROLES = {"Person", "Gesicht"}
-PERSON_DETAILS = {"Gesicht": "facial features", "Kleidung": "clothes and accessories", "Pose": "pose and gesture"}
+PERSON_DETAILS = {"Gesicht": "facial features", "Gesichtsausdruck": "facial expression",
+                  "Kleidung": "clothes and accessories", "Pose": "pose and gesture"}
 NOTE_DETAIL = {
     "Automatisch": "Use only the detail needed for the scene. Never pad the notes.",
     "Normal": "Keep the scene description focused and use short regional phrases.",
@@ -81,12 +84,22 @@ NOTE_DETAIL = {
 }
 RESPONSE_FIELDS = {
     "style": {
-        "medium": {"type": "string", "description": "Image medium, for example photography, watercolor or 3D render."},
-        "rendering": {"type": "string", "description": "How the image is made, independently of its subjects."},
+        "medium": {"type": "string", "maxLength": 80,
+                   "description": "Visual style and medium in one short English noun phrase."},
+        "rendering": {"type": "string", "maxLength": 220,
+                      "description": "Three or four specific, comma-separated rendering traits. No sentences."},
     },
     "portrait": {
         "face": {"type": "string", "description": "Visible facial features, face shape, age group and any visible glasses."},
         "hair": {"type": "string", "description": "Visible hair color, length, cut and texture."},
+    },
+    "expression": {
+        "eyes_and_brows": {"type": "string", "maxLength": 100,
+                           "description": "Eyelid tension and eyebrow movement."},
+        "mouth_and_cheeks": {"type": "string", "maxLength": 100,
+                             "description": "Mouth corners, lips, jaw tension and cheek movement."},
+        "expression": {"type": "string", "maxLength": 64,
+                       "description": "Short description of the visible expression and its intensity."},
     },
     "details": {
         "source_only": {"type": "string", "maxLength": 96, "description": "Brief labels for excluded elements."},
@@ -228,7 +241,7 @@ def _reference_option(count):
             io.Combo.Input(f"position_{number}", display_name=f"Position für Bild {number}", optional=True,
                            default="Automatisch", options=list(POSITIONS),
                            tooltip="Feste Position im Zielbild aus Betrachtersicht. Automatisch folgt deinem Text. "
-                                   "Wähle für Person, Pose und Kleidung derselben Figur dieselbe Position."),
+                                   "Wähle für Person, Gesichtsausdruck, Pose und Kleidung dieselbe Position."),
         ))
     label = "1 Bild" if count == 1 else f"{count} Bilder"
     return io.DynamicCombo.Option(label, fields)
@@ -355,13 +368,23 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
             "Mention glasses only if clearly visible over the eyes. Exclude attire, hats, uniforms, badges, text, "
             "names, poses, activity, gaze and setting. Use empty strings for features that are not visible."
         )
+    elif role == "Gesichtsausdruck":
+        field = "expression"
+        observation = (
+            "Read only the main face, including drawn faces. Describe the visible facial movements in short "
+            "natural English phrases and name the expression they show. Do not infer feelings from the scene or "
+            "body language. Leave unclear or obscured features empty. If no face is readable, return empty "
+            "strings for all fields. " + focus
+        )
     elif role == "Style":
-        # A per-object attribute list tends to describe the material of the props.
         field = "style"
         observation = (
-            "Describe how the image as a whole was made in two short English phrases. "
-            "In medium name the type of image. In rendering describe the photographic or artistic technique. "
-            "Do not describe the materials of depicted objects. " + focus
+            "Extract a compact English style vocabulary for a different scene. "
+            "In medium give the specific visual genre and medium in 3 to 7 words. Look at proportions "
+            "and linework to distinguish stylized art from realism. Avoid vague labels like digital art. "
+            "In rendering list 3 or 4 short visual phrases, at most 6 words each, separated by commas. "
+            "For drawings examine line weight, shadow edges, color transitions and highlights. "
+            "For photos examine focus, contrast, tonal response and grain. No names or explanations. " + focus
         )
     elif role in ATTRIBUTE_ROLES or color_or_light:
         field = "attributes"
@@ -427,7 +450,7 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
     return note
 
 
-def _observe_scene(frames, instruction, url, model, options, *, krea_scene=False):
+def _observe_scene(frames, instruction, url, model, options, *, krea_scene=False, skipped=None):
     # Read all destinations first. A shared pose can be wired before the portraits.
     positions = {pos for _, role, _, pos in frames if pos and role in PORTRAIT_ROLES}
     fixed_poses = {pos for _, role, _, pos in frames if role == "Pose" and pos}
@@ -437,6 +460,10 @@ def _observe_scene(frames, instruction, url, model, options, *, krea_scene=False
         shared = role == "Pose" and not placement and len(destinations) > 1
         note = _observe_reference(label, role, frame, instruction, url, model, options, placement,
                                   pose_positions=destinations if shared else (), krea_scene=krea_scene)
+        if role == "Gesichtsausdruck" and not note["details"]:
+            if skipped is not None:
+                skipped.append(f"Bild {label.removeprefix('image_')} übersprungen – keine Mimik erkennbar")
+            continue
         if shared:
             for position, pose in note["details"].items():
                 if pose and position not in fixed_poses:
@@ -464,6 +491,7 @@ def _placement_instructions(notes):
         portraits = [n for n in group if n["role"] in ("person", "Gesicht")]
         if portraits:
             occupied.append(position)
+        if portraits or any(n["role"] == "Gesichtsausdruck" for n in group):
             target = "word_salad" if position == "center" else position
             rules.append(f"Keep the {position} figure's identity, clothing and action together in one clause. "
                          f"For scene notes put this figure's details in {target}.")
@@ -508,6 +536,7 @@ def _note_requirements(instruction, notes, fill_mode):
 def _scene_message(instruction, notes, target_profile, guidance, output_mode="Prompt", fill_mode="Nur Vorgaben",
                    detail_level=DEFAULT_DETAIL):
     parts = []
+    styles = [n for n in notes if n["role"] == "Style"]
     if target_profile in ("moss_image", "anima", "krea2"):
         parts.append("Compose one continuous frame. Keep the requested subject count and positions. "
                      "Merge details of the same subject across references and regions. Do not duplicate "
@@ -521,7 +550,8 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
                      "original language, spelling, spacing, punctuation and line breaks. Preserve it in each "
                      "active output (finished prompt and/or scene notes).")
     if output_mode != "Präprompt":
-        parts.extend(("For the prompt field only:\nTarget convention: " + PROFILE_STYLE[target_profile],
+        convention = "Krea 2: " + krea2.STYLE_CAPTION if styles and target_profile == "krea2" else PROFILE_STYLE[target_profile]
+        parts.extend(("For the prompt field only:\nTarget convention: " + convention,
                       "Detail guidance: " + guidance))
     if output_mode != "Prompt":
         parts.append(
@@ -564,6 +594,15 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
         ))
         if any(n["role"] == "Farbpalette" for n in notes):
             parts.append("Replace palette references with actual colors. Name each color together with its subject and position.")
+        if any(n["role"] == "Gesichtsausdruck" for n in notes):
+            parts.append(
+                "Gesichtsausdruck controls only the intended figure's expression. Use it instead of any incidental "
+                "expression in portraits or poses, unless the written scene explicitly requests a different one. "
+                "Describe it naturally with an expressive verb and one or two visible cues in that figure's "
+                "own description. Do not copy raw observations word for word. "
+                "Keep identity, hair, gaze and pose from their own sources. Never add a person or apply one "
+                "expression to everyone. Without a fixed position, follow the scene or use the main subject."
+            )
     if instruction:
         priority = "Preserve" if target_profile in ("moss_image", "anima", "krea2") else "Lead with"
         parts.append(
@@ -575,6 +614,26 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
         )
     else:
         parts.append("Compose one coherent scene from the assigned reference features and placements.")
+    if any(n.get("placement") for n in styles):
+        parts.append("Apply each positioned Style only to its assigned region. Keep its rendering local.")
+    global_styles = [n["details"] for n in styles if not n.get("placement")]
+    if global_styles:
+        parts.append(
+            "Use this rendering across the whole frame. Discard conflicting style keywords, even those "
+            "appended to the scene. Do not mix in other media. Preserve explicit user overrides, exclusions, "
+            "subject colors and assigned palettes.\nGlobal style:\n" + json.dumps(global_styles, ensure_ascii=False)
+        )
+        if output_mode != "Präprompt":
+            if target_profile in TAG_PROFILES:
+                parts.append("Include the medium and distinctive rendering traits among the first visual tags.")
+            elif target_profile == "anima":
+                parts.append("Include the medium in the tag line and show how the rendering shapes the subject in prose.")
+            else:
+                parts.append("Keep the requested opening order. In the first two sentences include the medium "
+                             "and show at least two of its distinctive traits on the new subject and surroundings. "
+                             "Even in a short prompt, weave the technique into the scene.")
+        if output_mode != "Prompt":
+            parts.append("Keep the specific medium and rendering traits together in style_anchor.")
     placements = _placement_instructions(notes)
     if placements:
         parts.append(placements)
@@ -671,12 +730,14 @@ def _read_response(answer, field, nonempty, pose_positions=()):
                 raise ValueError(f"{key} darf nicht leer sein")
             result[key] = value
         return result["prompt"] if field == "prompt" else result
-    if field in ("portrait", "style"):
+    if field in ("portrait", "style", "expression"):
         features = {}
         for key in RESPONSE_FIELDS[field]:
             value = result[key]
             if not isinstance(value, str):
                 raise ValueError(f"invalid {field} field {key}")
+            if field == "expression" and value.strip().casefold() in {"none", "n/a", "unknown", "not visible", "unclear"}:
+                continue
             if value.strip():
                 features[key] = value.strip()
         if field == "style" and not features:
@@ -1048,9 +1109,9 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
 
         try:
             notes = _observe_scene(frames, instruction, ollama_url, ollama_model, options,
-                                   krea_scene=target_profile == "krea2")
+                                   krea_scene=target_profile == "krea2", skipped=skipped)
             try:
-                values = compose(output_mode, notes)
+                values = compose(output_mode, notes) if instruction or notes else {}
             except _CombinedResponseTruncated:
                 values = compose("Präprompt", notes)
                 values.update(compose("Prompt", notes, values))

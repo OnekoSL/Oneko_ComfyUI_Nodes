@@ -37,8 +37,8 @@ def test_default_model_and_paired_image_inputs(monkeypatch):
             assert widget["display_name"] == f"Rolle für Bild {number}"
             assert widget["default"] == ("Hintergrund" if number == 2 else "Motiv")
             assert set(widget["options"]) == set(ref.ROLE_GUIDANCE)
-            assert {"Hintergrund", "Style", "Szene", "Person", "Farbpalette"} <= set(widget["options"])
-            assert len(widget["options"]) == 12
+            assert {"Hintergrund", "Style", "Szene", "Person", "Farbpalette", "Gesichtsausdruck"} <= set(widget["options"])
+            assert len(widget["options"]) == 13
             kind, config = fields[f"position_{number}"]
             assert kind == "COMBO" and config["default"] == "Automatisch"
             assert config["options"] == ["Automatisch", "Links", "Rechts", "Oben", "Unten", "Mitte"]
@@ -153,6 +153,8 @@ def test_selected_role_limits_evidence_and_supports_image_only_prompts(monkeypat
         assert note["use_only"] in chat.call_args.args[2]["content"]
     if role == "Style":
         assert chat.call_args.args[3] == "style"
+    if role == "Gesichtsausdruck":
+        assert chat.call_args.args[3] == "expression"
     if role in {"Licht", "Farbpalette", "Pose", "Kameraperspektive"}:
         assert chat.call_args.args[3] == "attributes"
     message = ref._scene_message("", [note], "z_image", "Use natural prose.")
@@ -336,6 +338,125 @@ def _notes(**changes):
     values = dict(word_salad="Two people exchange a letter at a station.", style_anchor="Watercolor",
                   left="red hair", right="short gray hair, green coat", top="", bottom="")
     return {**values, **changes}
+
+
+@pytest.mark.parametrize("side,other", [("Links", "Rechts"), ("Rechts", "Links")])
+def test_expressions_follow_positions_independently_of_identity(offline, side, other):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck", "position_1": side,
+            "image_2": image(0), "role_2": "Person", "position_2": side,
+            "image_3": image(2), "role_3": "Gesichtsausdruck", "position_3": other}
+    smile = dict(expression="joyful grin", eyes_and_brows="crinkled eyes", mouth_and_cheeks="raised cheeks")
+    scowl = dict(expression="angry scowl", eyes_and_brows="knitted brows", mouth_and_cheeks="pressed lips")
+    a, b = ref.POSITIONS[side], ref.POSITIONS[other]
+    caption = f"Two people on stage. The musician on the {a} grins. The musician on the {b} scowls."
+    answer = _notes(prompt=caption, word_salad="Two people on stage.",
+                    **{a: "Gray hair, joyful grin", b: "Angry scowl"})
+    offline.side_effect = [
+        _response(dict(smile, face="oval", hair="red curls", pose="kneeling")),
+        _response({"face": "freckles", "hair": "gray hair"}),
+        _response(scowl), _response(answer),
+    ]
+    result = ref.OnekoOllamaReferencePrompt.execute(
+        "Zwei Personen auf der Bühne.", "vision", "krea2", refs, output_mode="Beides", seed=42)
+    first, portrait, second, final = [call.args[1] for call in offline.call_args_list]
+    assert first["format"] == second["format"]
+    assert set(first["format"]["properties"]) == set(smile)
+    assert set(portrait["format"]["properties"]) == {"face", "hair"}
+    assert "Bühne" not in first["messages"][0]["content"]
+    assert first["messages"][0]["content"] == second["messages"][0]["content"]
+    content = final["messages"][-1]["content"]
+    evidence, _ = json.JSONDecoder().raw_decode(content.split("observations:\n")[1])
+    assert [(n["placement"], n["details"]) for n in evidence] == [
+        (a, smile), (a, {"face": "freckles", "hair": "gray hair"}), (b, scowl)]
+    assert "red curls" not in content and "kneeling" not in content
+    for pos, expression in ((a, smile), (b, scowl)):
+        assigned, _ = json.JSONDecoder().raw_decode(content.split(f"Required {pos} person's facial expression: ")[1])
+        assert assigned == expression
+    assert result.result == tuple(answer[key] for key in ref.OUTPUT_KEYS)
+
+
+def test_expression_does_not_add_a_portrait_or_change_pose_destinations(offline):
+    refs = {"image_1": image(0), "role_1": "Person", "position_1": "Links",
+            "image_2": image(1), "role_2": "Gesichtsausdruck", "position_2": "Mitte",
+            "image_3": image(2), "role_3": "Pose"}
+    offline.side_effect = [
+        _response({"face": "glasses", "hair": "gray hair"}),
+        _response({"expression": "surprised", "eyes_and_brows": "raised brows", "mouth_and_cheeks": ""}),
+        _response({"details": [{"seen_on": "hand", "attribute": "waves"}]}),
+        _response(_notes(word_salad="A surprised visitor in the center.", left="A visitor waves.")),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute("Museum", "vision", "moss_image", refs, output_mode="Präprompt")
+    pose, final = [call.args[1] for call in offline.call_args_list[-2:]]
+    assert "gestures" not in pose["format"]["properties"]
+    assert "Identity at center" not in final["messages"][-1]["content"]
+    assert "Required center person's facial expression" in final["messages"][-1]["content"]
+    assert out.result[1] == "A surprised visitor in the center."
+    assert out.result[3:] == ("A visitor waves.", "", "", "")
+
+
+@pytest.mark.parametrize("instruction", ["A park bench.", ""])
+def test_unreadable_expression_warns_without_inventing_a_subject(offline, instruction):
+    refs = {"image_4": image(0), "role_4": "Gesichtsausdruck", "position_4": "Rechts"}
+    offline.side_effect = [
+        _response({"expression": "unknown", "eyes_and_brows": "", "mouth_and_cheeks": "not visible"}),
+        _response(_notes(word_salad=instruction)),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute(instruction, "vision", "krea2", refs, output_mode="Präprompt")
+    assert out.ui["reference_warnings"] == ["Bild 4 übersprungen – keine Mimik erkennbar"]
+    if instruction:
+        assert "Gesichtsausdruck" not in offline.call_args.args[1]["messages"][-1]["content"]
+        assert out.result[1] == instruction and out.result[4] == ""
+    else:
+        assert offline.call_count == 1
+        assert all(isinstance(value, ExecutionBlocker) and value.message is None for value in out.result)
+    ref._unload_ollama_model.assert_called_once()
+
+
+@pytest.mark.parametrize("mode", ref.OUTPUT_MODES)
+def test_krea2_global_style_keeps_technique_separate_from_scene(offline, mode):
+    refs = {"image_6": image(1), "role_6": "Style"}
+    technique = {"medium": "Hand-pulled woodcut", "rendering": "tapered cuts, ink grain, broken outlines"}
+    scene = 'A bicycle beside a sign reading "WALD_07".'
+    caption = scene + " Tapered cuts and broken outlines define the wheels in this woodcut."
+    answer = {}
+    if mode != "Präprompt":
+        answer["prompt"] = caption
+    if mode != "Prompt":
+        answer.update(_notes(word_salad=scene, style_anchor="woodcut, tapered cuts, ink grain", left="", right=""))
+    offline.side_effect = [_response({**technique, "subjects": "boats in a harbor"}), _response(answer)]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        'Ein Fahrrad am Schild "WALD_07". fluid pour painting', "vision", "krea2", refs,
+        output_mode=mode, detail_level="Automatisch").result
+    analysis, synthesis = (call.args[1] for call in offline.call_args_list)
+    assert set(analysis["format"]["properties"]) == set(technique)
+    assert "Fahrrad" not in analysis["messages"][0]["content"]
+    content = synthesis["messages"][-1]["content"]
+    styles, _ = json.JSONDecoder().raw_decode(content.split("Global style:\n")[1])
+    assert styles == [technique] and "boats" not in content
+    assert content.index("fluid pour painting") < content.index("Global style:")
+    assert "images" not in synthesis["messages"][-1]
+    if mode != "Präprompt":
+        assert ref.krea2.STYLE_CAPTION in content and ref.krea2.CAPTION not in content
+        assert out[0] == caption
+    if mode != "Prompt":
+        assert synthesis["format"]["properties"]["style_anchor"]["minLength"] == 1
+        assert out[2] == answer["style_anchor"]
+
+
+def test_placed_style_is_never_promoted_to_global_style():
+    local = {"image": "image_1", "role": "Style", "placement": "left",
+             "details": {"medium": "Ink", "rendering": "crosshatching"}}
+    global_style = {"image": "image_2", "role": "Style",
+                    "details": {"medium": "Watercolor", "rendering": "soft washes"}}
+    empty = ref._scene_message("Trees", [], "krea2", "brief")["content"]
+    assert ref.krea2.CAPTION in empty and "Global style:" not in empty
+    local_only = ref._scene_message("Trees", [local], "krea2", "brief")["content"]
+    assert "Global style:" not in local_only and "Fixed left: image_1 (Style)" in local_only
+    assert ref._note_requirements("Trees", [local], "Nur Vorgaben")[0] == ("left",)
+    both = ref._scene_message("Trees", [local, global_style], "krea2", "brief")["content"]
+    styles, _ = json.JSONDecoder().raw_decode(both.split("Global style:\n")[1])
+    assert styles == [global_style["details"]]
+    assert "Fixed left: image_1 (Style)" in both
 
 
 def test_clothing_truncation_retries_only_that_image_with_compact_schema(offline):

@@ -3,7 +3,7 @@ import test from "node:test";
 import { migrateReferenceInputs, preserveReferenceRoles, showReferenceHelp } from "../web/ollama_reference_roles.mjs";
 
 const roles = ["Motiv", "Hintergrund", "Style", "Szene", "Person", "Farbpalette",
-    "Licht", "Gesicht", "Pose", "Kleidung", "Kameraperspektive", "Bildaufbau"];
+    "Licht", "Gesicht", "Gesichtsausdruck", "Pose", "Kleidung", "Kameraperspektive", "Bildaufbau"];
 
 test("output warning follows mode, restored connections and disconnected cables", async t => {
     globalThis.LGraphBadge = class { constructor(options) { Object.assign(this, options); } };

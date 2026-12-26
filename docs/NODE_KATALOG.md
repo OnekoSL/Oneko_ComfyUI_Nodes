@@ -1,4 +1,4 @@
-# Node-Katalog: Oneko 0.7.4
+# Node-Katalog: Oneko 0.7.5
 
 Der aktuelle Quellstand enthält 51 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
@@ -51,7 +51,7 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 | Ollama Hero Portrait | Verarbeitet XML/TXT oder eingegebenen Text mit einem Ollama-Textmodell. Das Ergebnis kann an den Encoder des gewünschten Bildmodells weitergegeben werden. |
 | Ollama Video Prompt Refiner | Verwendet ein Ollama-Textmodell und formatiert Text-Prompts für MiniMax H3 oder Wan 2.2. |
 | Ollama Vision Captioner | Benötigt ein `IMAGE` und ein Ollama-Modell mit Bildunterstützung. Bei einem Batch beschreibt die Node das erste Bild. |
-| Ollama Reference Prompt | Liefert einen englischen Prompt, sechs Präprompt-Texte für den Refiner oder beides. Pro Bild wählst du Rolle und Position. Die Präprompt-Füllung lässt unbelegte Bereiche leer oder ergänzt sie passend zur Szene. Detailgrad, `temperature` (1.0), `top_p` (0.95) und `top_k` (64) sind einstellbar. [Rollen und Verkabelung](../examples/README.md#ollama-reference-prompt) |
+| Ollama Reference Prompt | Liefert einen englischen Prompt, sechs Präprompt-Texte für den Refiner oder beides. Pro Bild wählst du Rolle und Position. **Gesichtsausdruck** liefert die Mimik unabhängig vom Porträt. Die Präprompt-Füllung lässt unbelegte Bereiche leer oder ergänzt sie passend zur Szene. Detailgrad, `temperature` (1.0), `top_p` (0.95) und `top_k` (64) sind einstellbar. [Rollen und Verkabelung](../examples/README.md#ollama-reference-prompt) |
 | MiniMax H3 Prompt Builder, Random Vocab String List, Multi Vocab String List | Setzen lokale Texte und Vokabular zusammen. Beim H3-Builder folgt die Ausgabe dem H3-Promptformat. |
 | Wan 2.2 Video Settings, Wan 2.2 Run Manifest, Wan 2.2 Continuation Plan, Wan 2.2 Continuation Record, Wan 2.2 Continuation Manifest | Erzeugen Einstellungen und Metadaten für TI2V-/Fortsetzungsworkflows anhand von Auflösung, Länge und Iterationen. Die eigentliche Generierung erfolgt in den nachgeschalteten Nodes. |
 | Wan 2.2 TI2V Latent | Erzeugt das Video-Latent für **Wan 2.2 TI2V-5B** mit 48 Kanälen, räumlichem Faktor 16 und zeitlichem Faktor 4. I2V benötigt ein Eingabebild und die passende Wan-2.2-VAE. |
