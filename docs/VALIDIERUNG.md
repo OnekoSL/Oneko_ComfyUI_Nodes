@@ -1,5 +1,13 @@
 # Validierungsstand
 
+## Release 0.10.0 — 27.12.2026
+
+Unter ComfyUI 0.50.0 und Python 3.12.10 bestanden **2.185 Python-Tests und 123 Untertests** sowie **105 JavaScript-Tests**. Zwei Tests für symbolische Links wurden wegen der Windows-Berechtigungen übersprungen. Der optionale CUDA-Test mit großem Speicherbedarf blieb ausgeschaltet.
+
+Die [Tests der Modelldatenbank](../tests/test_model_database.py) prüfen unter anderem die Ersterkennung pro Datei, bestehende manuelle Vorgaben, den Profilwechsel und den Weiterbetrieb bei Schreibfehlern. Die Erstwerte erscheinen getrennt von den bearbeiteten Werten.
+
+Für [Ollama Reference Prompt](../tests/test_ollama_reference_prompt.py) wurden zehn Mimikvorlagen mit einem lokalen Gemma-Vision-Modell geprüft. Ein zusätzlicher Test kombinierte die erkannten Merkmale mit 13 vorhandenen Prompts für Anima, Krea 2 und MOSS. Dabei ergänzte die Node die fehlenden grafischen Merkmale auf der vorgesehenen Seite. Ein neu formulierter Anima-Prompt enthielt links weiße Kreisaugen mit blauen Schocklinien und rechts einen großen Schweißtropfen. Geprüft wurde der Prompt vor der Bildgenerierung.
+
 ## Release 0.9.0 — 27.12.2026
 
 Unter ComfyUI 0.50.0 bestanden **2.156 Python-Tests und 123 Untertests** im CPU-Modus sowie **104 JavaScript-Tests**. Zwei Tests für symbolische Links wurden wegen fehlender Windows-Rechte übersprungen. Für einen GPU-Test standen die benötigten 3 GiB freier Grafikspeicher nicht zur Verfügung.

@@ -84,6 +84,11 @@ _EXPRESSION = re.compile(
 )
 _INTENSE_FEAR = re.compile(r"\b(?:voller angst|grosse[rn]? angst|panik|panisch\w*|terrified|intense fear)\b")
 _INTENSE_ANGER = re.compile(r"\b(?:ausser sich vor wut|voller wut|rasend\w* vor wut|furious|intense anger)\b")
+_FACE_EXCLUSION = re.compile(
+    r"\b(?:tränen\w*|schweiss\w*|schmollbacken|katzenmund|herzaugen|spiralaugen|schocklinien|"
+    r"tears?|sweat\w*|puffed cheeks|cat mouth|heart[- ](?:shaped )?eyes|spiral eyes|"
+    r"(?:anime|comic|manga)(?:[- ]?(?:symbol\w*|effekt\w*|effects?|zeichen|mimik))?)\b"
+)
 
 
 def has_time(text):
@@ -124,6 +129,10 @@ def prioritize_text(instruction, notes):
                     emotion = _strong_emotion(_NEGATIVE.sub(" ", subject))
                     if emotion:
                         detail = {"expression": emotion, "intensity": "intense"}
+                elif any(k.startswith("anime_") for k in detail):
+                    # A forbidden effect must not reappear via the exact-phrase repair.
+                    if any(_FACE_EXCLUSION.search(m[0]) for m in _NEGATIVE.finditer(subject)):
+                        detail = {k: v for k, v in detail.items() if k in {"expression", "intensity"}}
         yield {**note, "details": detail}
 
 

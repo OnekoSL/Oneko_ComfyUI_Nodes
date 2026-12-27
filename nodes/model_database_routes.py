@@ -20,6 +20,7 @@ def _inventory():
     files = [folder + "/" + name.replace("\\", "/")
              for folder in db.MODEL_FOLDERS for name in folder_paths.get_filename_list(folder)]
     return {"revision": revision, "models": data["models"], "model_types": data["model_types"],
+            "detected": data.get("detected", {}),
             "type_labels": db.TYPE_LABELS,
             "files": files, "samplers": comfy.samplers.KSampler.SAMPLERS,
             "schedulers": comfy.samplers.KSampler.SCHEDULERS}

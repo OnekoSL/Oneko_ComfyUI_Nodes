@@ -205,7 +205,26 @@ def _nearby_source(path, source):
         return None, ""
 
 
-def _detect(path, filename, family, mode, rules, item, defaults):
+def _file_hint(path, filename):
+    variant, reason = _file_variant(path, filename)
+    if variant is None:
+        inferred, evidence = _nearby_source(path, reason)
+        if inferred is not None:
+            return inferred, f"Abgeleitet über lokale Quelle {reason} – {evidence}"
+    return variant, reason
+
+
+def _automatic_variant(hint, family, defaults):
+    variant, reason = hint
+    if variant is not None:
+        return variant, reason
+    if defaults.get("variant") in ("standard", "turbo"):
+        return defaults["variant"] == "turbo", "Modelldatenbank (Typvorgabe)"
+    reason = reason or "keine eindeutige Kennzeichnung"
+    return family == "Krea 2", f"Annahme für {family} ({reason})"
+
+
+def _detect(path, filename, family, mode, rules, item, defaults, hint=None):
     if mode in ("Standard", "Turbo"):
         return mode == "Turbo", "manuell"
     for line in (rules or "").splitlines():
@@ -216,16 +235,7 @@ def _detect(path, filename, family, mode, rules, item, defaults):
 
     if item.get("variant") in ("standard", "turbo"):
         return item["variant"] == "turbo", "Modelldatenbank (Datei)"
-    variant, reason = _file_variant(path, filename)
-    if variant is not None:
-        return variant, reason
-    inferred, evidence = _nearby_source(path, reason)
-    if inferred is not None:
-        return inferred, f"Abgeleitet über lokale Quelle {reason} – {evidence}"
-    if defaults.get("variant") in ("standard", "turbo"):
-        return defaults["variant"] == "turbo", "Modelldatenbank (Typvorgabe)"
-    reason = reason or "keine eindeutige Kennzeichnung"
-    return family == "Krea 2", f"Annahme für {family} ({reason})"
+    return _automatic_variant(hint or _file_hint(path, filename), family, defaults)
 
 
 @dataclass(frozen=True)
@@ -251,6 +261,36 @@ def _settings(family, turbo, dual):
     if family == "Krea 2":
         return _Settings(52, 4.5)  # RAW: Krea guidance 3.5 corresponds to Comfy CFG 4.5.
     return _Settings(25, 4.0)
+
+
+def _available(plan, dual):
+    # Extension samplers can be registered after Oneko imports.
+    samplers = comfy.samplers.KSampler.SAMPLERS
+    first = plan.first if plan.first in samplers else "er_sde" if "er_sde" in samplers else "euler"
+    second = plan.second if plan.second in samplers else "euler"
+    scheduler = plan.scheduler if plan.scheduler in comfy.samplers.KSampler.SCHEDULERS else "simple"
+    return first, second if dual else first, scheduler
+
+
+# Core uses the exponential Flux shift for Krea 2, AuraFlow expects the factor.
+_SHIFTS = {"MOSS": 5.0, "Anima": 3.0, "Krea 2": math.exp(1.15)}
+
+
+def _record_detection(key, architecture, hint, profile):
+    """Keep the original recognition independent of local rules and manual overrides."""
+    dual = profile == _PROFILES[0]
+    turbo, reason = _automatic_variant(hint, architecture, {})
+    plan = _settings(architecture, turbo, dual)
+    first, second, scheduler = _available(plan, dual)
+    fields = {
+        "model_type": architecture, "variant": "turbo" if turbo else "standard",
+        "sampler_name": first, "scheduler": scheduler, "steps": plan.steps, "cfg": plan.cfg,
+    }
+    if dual:
+        fields.update(sampler_name_2=second, switch_step=round(plan.steps * 0.6))
+    if architecture in _SHIFTS:
+        fields["shift"] = round(_SHIFTS[architecture], 5)
+    database.record_first_load(key, fields, profile, reason)
 
 
 class OnekoAutoSamplerSettings:
@@ -310,10 +350,20 @@ class OnekoAutoSamplerSettings:
         filename = _basename(name)
         key = database.model_key(path, model_name if category else name, category)
         architecture = _family(model, name)
-        family, defaults, item, warning = database.lookup(key, architecture, model_type)
+        family, defaults, item, warning, recorded = database.lookup(key, architecture, model_type)
+        hint = None
+        # A Cycler reaches this point only after loading its model. For other
+        # loaders, require a resolved model file rather than an arbitrary label.
+        if not recorded and not warning and key and (category or (path and os.path.isfile(path))):
+            hint = _file_hint(path, filename)
+            try:
+                _record_detection(key, architecture, hint, profile)
+                recorded = True
+            except (OSError, ValueError, RecursionError):
+                warning = "Ersterkennung konnte nicht gespeichert werden. Die Berechnung läuft weiter."
         # A user-defined type may override just one field of a known architecture.
         builtin = family if family in database.TYPE_LABELS.values() else architecture
-        turbo, reason = _detect(path, filename, builtin, mode, rules, item, defaults)
+        turbo, reason = _detect(path, filename, builtin, mode, rules, item, defaults, hint)
         # A forced Turbo selection must not inherit e.g. 52 steps from a RAW-only entry.
         values = {}
         sources = []
@@ -328,31 +378,24 @@ class OnekoAutoSamplerSettings:
         plan = _Settings(max(2 if dual else 1, values.get("steps", base.steps)), values.get("cfg", base.cfg),
                          values.get("sampler_name", base.first), values.get("sampler_name_2", base.second),
                          values.get("scheduler", base.scheduler))
-        # Extension samplers can be registered after Oneko imports.
-        available = comfy.samplers.KSampler.SAMPLERS
-        first = plan.first if plan.first in available else "er_sde" if "er_sde" in available else "euler"
-        second = plan.second if plan.second in available else "euler"
-        if not dual:
-            second = first
-        scheduler = plan.scheduler if plan.scheduler in comfy.samplers.KSampler.SCHEDULERS else "simple"
+        first, second, scheduler = _available(plan, dual)
         switch = values.get("switch_step", round(plan.steps * 0.6)) if dual else plan.steps
         if dual and not 0 < switch < plan.steps:
             switch = round(plan.steps * 0.6)
             warning = "Phasenwechsel außerhalb der Schrittzahl. Es gelten 60 %."
-        # Core uses the exponential Flux shift for Krea 2, AuraFlow expects the factor.
-        default_shift = {"MOSS": 5.0, "Anima": 3.0, "Krea 2": math.exp(1.15)}.get(builtin, 1.0)
-        shift = values.get("shift", default_shift)
+        shift = values.get("shift", _SHIFTS.get(builtin, 1.0))
         data = {
             "Datei": filename, "Modell": family, "Variante": "Turbo" if turbo else "Standard",
             "Erkennung": reason, "Profil": profile, "Sampler": [first, second] if dual else [first],
             "Scheduler": scheduler, "Steps": plan.steps, "CFG": plan.cfg, "Wechsel": switch,
             "Shift (AuraFlow)": round(shift, 5),
             "Architektur": architecture, "Modellschlüssel": key, "Datenbank": sources,
+            "Ersterkennung gespeichert": recorded,
         }
         if warning:
             data["Warnung"] = warning
         wanted = (plan.first, plan.second) if dual else (plan.first,)
-        missing = [s for s in dict.fromkeys(wanted) if s not in available]
+        missing = [s for s in dict.fromkeys(wanted) if s not in comfy.samplers.KSampler.SAMPLERS]
         if missing:
             data["Fehlende Sampler"] = missing
         if scheduler != plan.scheduler:

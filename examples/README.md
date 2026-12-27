@@ -6,12 +6,18 @@
 
 1. Stelle `sampler_mode` auf **Automatisch** und `sampler_profile` auf **Oneko (2 Phasen)**. Für einen einzelnen KSampler wähle **Core (1 Phase)**. Die [Anschlusstabelle](#auto-sampler-settings) gilt auch für die gleichnamigen Ausgänge am Loader.
 2. Klicke auf **Modelldatenbank öffnen …**. Bei aktiviertem Modellwechsel kann im Loader bereits die nächste Datei stehen. Mit **Zuletzt berechnete Datei wählen** bearbeitest du die Datei des letzten Laufs.
-3. Wähle **Eine Modelldatei** und kontrolliere Ordner und Dateiname. Trage nur die gewünschten Abweichungen ein und klicke auf **Speichern**. Mit **Eintrag löschen** entfernst du die Vorgabe für alle Workflows. Die Modelldatei bleibt erhalten.
+3. Wähle **Eine Modelldatei** und kontrolliere Ordner und Dateiname. Ändere nur die gewünschten Felder und klicke auf **Speichern**. Mit **Vorgabe löschen** entfernst du die manuellen Werte für alle Workflows. Die Modelldatei und deren Ersterkennung bleiben erhalten.
 4. Die separate Node **Auto Sampler Settings** verwendet dieselben Einträge. Wenn du sie verwendest, kann `sampler_mode` im Loader auf **Aus** bleiben. Ihr eigener Modus entscheidet über die Variante.
+
+**Automatische Ersterkennung**
+
+Beim ersten Laden einer Datei mit aktiver Samplersteuerung speichern die Cycler die erkannten Werte automatisch. Die separate Node **Auto Sampler Settings** erfasst die Werte ebenfalls, sobald sie ein Modell mit auflösbarer Quelldatei verarbeitet. Beide Wege verwenden denselben Eintrag. Bei `sampler_mode = Aus` schreibt der Loader selbst nichts. Das Öffnen der Modellauswahl und das bloße Auflisten von Dateien erzeugen keine Einträge.
+
+Der Editor zeigt die Felder der Ersterkennung als **Erstwert** und eigene Dateivorgaben als **Manuell**. Der Erstwert dokumentiert das damalige Profil und die ursprüngliche Erkennung. Die Berechnung verwendet weiterhin die aktuellen Einstellungen. Ein Wechsel zu einem anderen Profil oder eine für diesen Workflow erzwungene Variante überschreibt den Erstwert nicht. Bereits vorhandene manuelle Werte bleiben auch dann erhalten, wenn die Datei zum ersten Mal automatisch erfasst wird.
 
 **Beispiel für ein neues MOSS-Modell**
 
-Für einen neuen MOSS-Finetune reichen oft die automatisch erkannten Werte. Wenn du bei einer Datei 35 Steps und CFG 3,5 möchtest, speichere nur diese beiden Felder. Bei zwei Phasen liegt der Wechsel dann bei Schritt 21. Ein leerer Eintrag für den Shift übernimmt bei MOSS weiterhin 5.
+Ein MOSS-Standardmodell startet mit zwei Phasen bei 30 Steps, CFG 3 und Wechsel nach 18 Schritten. Änderst du nur CFG auf 3,5, wird nur CFG als manuelle Dateivorgabe gespeichert. Für Steps und Wechsel gelten weiterhin die jeweiligen Typ- bzw. Profilwerte. Bei 35 Steps wechselt die Automatik beispielsweise nach 21 Schritten. Die tatsächlich verwendeten Werte siehst du in `info`.
 
 **Freie Modelltypen**
 
@@ -23,11 +29,13 @@ Das optionale Feld `model_type` in den erweiterten Node-Einstellungen überschre
 
 - Für die Variante gilt zuerst die manuelle Wahl **Standard** oder **Turbo**. Im Automatikmodus folgen die bisherigen `rules` der separaten Node, die Dateivorgabe der Datenbank, die Erkennung über Dateiname und Header, die Typvorgabe und schließlich die Annahme der Modellfamilie.
 - Für Steps, CFG, beide Sampler, Scheduler, Phasenwechsel und AuraFlow-Shift gilt pro Feld zuerst der Dateiwert, dann der Typwert und zuletzt das eingebaute Profil. Explizit als Standard oder Turbo gespeicherte Werte gelten nur für die passende Variante. Mit automatischer Variante gelten sie für beide.
-- `info` dokumentiert Architektur, verwendeten Typ, Datei, Variante, verwendete Datenbankeinträge und eventuelle Warnungen. Bei einem unlesbaren Eintrag läuft die Berechnung mit den eingebauten Werten weiter.
+- `info` dokumentiert Architektur, verwendeten Typ, Datei, Variante und eventuelle Warnungen. `Ersterkennung gespeichert` zeigt an, ob bereits ein Erstwert vorhanden ist. `Datenbank` nennt die angewandten manuellen Vorgaben und kann deshalb leer sein. Bei einem Schreibfehler läuft die Berechnung weiter.
 
 **Speicherort und Dateiformat**
 
-Die lokale Datei liegt unter `ComfyUI/user/__oneko/model_database.json` beziehungsweise im konfigurierten ComfyUI-Benutzerverzeichnis. Der Editor arbeitet über die lokale ComfyUI-Verbindung. Beim Speichern wird die JSON-Datei atomar ersetzt. Eine zwischenzeitlich geänderte Datei muss im Editor neu geöffnet werden. Bildgenerierung und Modellwechsel schreiben keine Einträge. Änderungen werden beim nächsten Lauf berücksichtigt.
+Die lokale Datei liegt unter `ComfyUI/user/__oneko/model_database.json` beziehungsweise im konfigurierten ComfyUI-Benutzerverzeichnis. Der Editor arbeitet über die lokale ComfyUI-Verbindung. Beim Speichern wird die JSON-Datei atomar ersetzt. Neue Ersterkennungen im Hintergrund lassen einen offenen Editor gültig. Hat jemand inzwischen manuelle Vorgaben geändert, öffne den Editor erneut.
+
+Der Bereich `detected` wird bei der ersten Erkennung automatisch ergänzt. Verwende für eigene Einstellungen die Bereiche `models` und `model_types`. Beide haben Vorrang vor den eingebauten Profilwerten. Vorhandene Datenbanken bleiben ohne Konvertierung nutzbar.
 
 Ein mögliches Beispiel mit einer gemeinsamen Vorgabe und einer abweichenden Schrittzahl pro Datei sieht so aus.
 
@@ -158,7 +166,7 @@ Fahre mit der Maus über einen Eintrag in der offenen Rollenliste. Der Tooltip e
 | Person | Passende Gesichtszüge und Haare. Die Figur aus dem Szenentext hat Vorrang. |
 | Farbpalette, Licht | Farbtöne oder Beleuchtung mit Lichtrichtung und Schatten |
 | Gesicht | Gesichtszüge und Haare für eine bereits vorgesehene Figur |
-| Gesichtsausdruck | Sichtbare Mimik und ihre Stärke an Brauen, Augen, Wangen und Mund |
+| Gesichtsausdruck | Mimik, Stärke und sichtbare Überzeichnung an Augen, Wangen und Mund sowie grafische Zeichen |
 | Pose, Kleidung | Körperhaltung und Blickrichtung oder Outfit und Accessoires |
 | Kameraperspektive, Bildaufbau | Blickwinkel und Aufnahmeabstand oder Verteilung der Elemente im Bild |
 
@@ -169,6 +177,10 @@ Die Node erkennt angehängte Begriffe aus `visual_art_styles.csv` vor den Qualit
 **Hintergrund** erfasst die Tageszeit und ein markantes Merkmal der Umgebung. Zu einem Nachtwald können auch leuchtende Pilze am vorderen Wegrand gehören. **Person** überträgt passende Merkmale des Porträts. Für eine im Text gewünschte Frau lässt die Node den separat erkannten Bart eines Vorbilds weg, außer der Text nennt ihn ausdrücklich.
 
 **Gesichtsausdruck** überträgt die Mimik des Hauptgesichts im Quellbild. Wähle zum Beispiel für das Porträt **Person → Links** und für ein zweites Bild mit einem freudigen Lächeln **Gesichtsausdruck → Links**. Eine weitere Vorlage mit **Gesichtsausdruck → Rechts** kann der rechten Figur einen verärgerten Blick geben. Die Position bezeichnet die Figur im Zielbild. Ein ausdrücklich im Szenentext gewünschter Ausdruck hat Vorrang. Erkennt Ollama keine Mimik, überspringt die Node diese Referenz mit einem Hinweis.
+
+Bei überzeichneter Mimik prüft die Node automatisch auch Augenformen wie Herzen und Spiralen, aufgeblasene Wangen, einen Katzenmund, gezackte Zähne und Comic-Symbole. Dafür ist kein weiterer Schalter nötig. Die Rolle **Style** legt weiterhin die Darstellung der Szene fest.
+
+Zum Ausprobieren eignet sich die Szene „Links zeigt eine Elfe auf die Frau rechts. Die Frau hält einen goldenen Schlüssel.“ Weise der Elfe ein Bild mit weißen Augen und blauen Schocklinien zu und der Frau ein verlegenes Grinsen mit einem großen Schweißtropfen. Prüfe im fertigen Prompt, ob die Schocklinien bei der Elfe und der Tropfen bei der Frau stehen. Im Präprompt gehören diese Details zu `left` und `right`. Wie stark das Bildmodell sie zeichnet, kann variieren.
 
 Die Node unterscheidet bei gezeichneten Gesichtern Schweißperlen und Tränen. Erkennt Ollama Sorge oder Traurigkeit zusammen mit Schweiß, offenen Augen, angehobenen Brauen und geöffnetem Mund, deutet die Node diese Kombination als Angst. Diese Zuordnung ist eine Näherung.
 

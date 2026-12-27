@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 — 2026-12-27
+
+Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu. Alle 52 Nodes behalten ihre Anschlüsse.
+
+- **[Ollama Reference Prompt](examples/README.md#ollama-reference-prompt)** erkennt bei „Gesichtsausdruck“ auch überzeichnete Mimik. Augenformen, Mund, Wangen und grafische Zeichen wie Tränenströme bleiben der gewählten Figur zugeordnet. Bestehende Anschlüsse und Rollen bleiben erhalten.
+- **[Modelldatenbank](examples/README.md#zentrale-modelldatenbank)** speichert die erkannten Samplerwerte beim ersten Laden mit aktiver Samplersteuerung. Der Editor kennzeichnet Erstwerte und manuelle Vorgaben. Die beiden Cycler und Auto Sampler Settings teilen sich die Ersterkennung pro Datei.
+- Beim Modellwechsel bleiben manuelle Datei- und Typvorgaben erhalten. Neue Ersterkennungen blockieren das Speichern in einem bereits geöffneten Editor nicht. Kann die Datenbank nicht geschrieben werden, läuft das Sampling mit einem Hinweis in `info` weiter.
+
 ## 0.9.0 — 2026-12-27
 
 Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu. Die bisherigen Anschlüsse aller 52 Nodes bleiben erhalten.

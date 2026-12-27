@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageOps
 import pytest
 from comfy_execution.graph_utils import ExecutionBlocker
 
@@ -360,7 +360,8 @@ def test_expressions_follow_positions_independently_of_identity(offline, side, o
         "Zwei Personen auf der Bühne.", "vision", "krea2", refs, output_mode="Beides", seed=42)
     first, portrait, second, final = [call.args[1] for call in offline.call_args_list]
     assert first["format"] == second["format"]
-    assert set(first["format"]["properties"]) == set(smile) | {"intensity", "face_marks"}
+    assert set(first["format"]["properties"]) == set(smile) | {
+        "intensity", "face_marks", "anime_eyes", "anime_mouth", "anime_symbol"}
     assert set(portrait["format"]["properties"]) == {"face", "hair", "facial_hair"}
     assert "Bühne" not in first["messages"][0]["content"]
     assert first["messages"][0]["content"] == second["messages"][0]["content"]
@@ -540,6 +541,173 @@ def test_facial_marks_are_considered_with_eyes_and_lips(marks, eyes, emotion, ex
     assert evidence["expression"] == expected
     assert evidence["intensity"] == "clear"
     assert evidence["eyes_and_brows"] == eyes
+
+
+_SHOCK = dict(expression="shock", intensity="intense", eyes_and_brows="round", mouth_and_cheeks="slightly parted",
+              anime_eyes="blank white circular eyes", anime_symbol="blue forehead shading with vertical shock lines")
+_POUT = dict(expression="anger", intensity="clear", eyes_and_brows="narrowed", mouth_and_cheeks="pursed lips",
+             anime_mouth="balloon-like puffed cheeks", anime_symbol="steam puffs beside the head")
+
+
+@pytest.mark.parametrize("profile", ["anima", "krea2", "moss_image"])
+def test_missing_graphic_features_stay_with_each_face_after_text_retry(offline, profile):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck", "position_1": "Links",
+            "image_2": image(0), "role_2": "Gesichtsausdruck", "position_2": "Rechts"}
+    caption = "On the right, a woman shows clear anger. On the left, an elf shows intense shock."
+    answer = _notes(prompt=caption, word_salad="An elf and a woman face each other.", style_anchor="",
+                    left="An elf in intense shock.", right="A woman showing clear anger.")
+    offline.side_effect = [_response(_SHOCK), _response(_POUT), _response(answer), RuntimeError("unavailable")]
+    output = ref.OnekoOllamaReferencePrompt.execute(
+        "Links zeigt eine Elfe auf die Frau rechts.", "vision", profile, refs, output_mode="Beides", seed=77)
+    prompt, summary, style, left, right, top, bottom = output.result
+    assert (summary, style, top, bottom) == (answer["word_salad"], "", "", "")
+    assert not output.ui["reference_warnings"]
+    assert offline.call_count == 4
+    assert all("images" not in c.args[1]["messages"][-1] for c in offline.call_args_list[2:])
+    correction = offline.call_args.args[1]["messages"][-1]["content"].split("Correct the previous error")[1]
+    for pos, details, own, other in [("left", _SHOCK, left, right), ("right", _POUT, right, left)]:
+        for key in ("anime_eyes", "anime_mouth", "anime_symbol"):
+            if key in details:
+                phrase = details[key]
+                assert f'prompt ({pos}) "{phrase}"' in correction and f'{pos} "{phrase}"' in correction
+                assert prompt.count(phrase) == own.count(phrase) == 1 and phrase not in other
+                assert any(f"The {pos} figure" in part and phrase in part for part in prompt.split("."))
+
+
+@pytest.mark.parametrize("key,phrase", [
+    ("anime_eyes", "heart-shaped eyes"), ("anime_eyes", "spiral eyes"),
+    ("anime_eyes", "white triangular eyes"), ("anime_mouth", "tiny W-shaped cat mouth"),
+    ("anime_mouth", "oversized jagged teeth"), ("anime_symbol", "red cross-shaped anger mark on the forehead"),
+    ("anime_symbol", "twin waterfalls of tears"), ("anime_symbol", "oversized sweat drop at the temple"),
+])
+def test_visible_symbol_alone_survives_without_guessed_emotion(key, phrase):
+    data = dict(expression="", eyes_and_brows="", mouth_and_cheeks="", intensity="intense",
+                hair="red", **{key: phrase.swapcase()})
+    evidence = ref._read_response(_response(data), "expression", ())
+    assert evidence == {key: phrase}
+    notes = [dict(role="Gesichtsausdruck", details=evidence, placement="center")]
+    assert list(ref._reference_phrases("", notes)) == [("center", phrase)]
+
+
+def test_natural_face_ignores_unknown_comic_fields_and_tears_override_sweat():
+    natural = dict(eyes_and_brows="open", mouth_and_cheeks="parted", expression="fear")
+    response = _response(dict(natural, anime_eyes="none", anime_mouth=["invented"], anime_symbol="blue hat"))
+    assert ref._read_response(response, "expression", ()) == natural
+    tears = _response(dict(natural, face_marks="sweat", anime_symbol="twin waterfalls of tears"))
+    assert ref._read_response(tears, "expression", ()) == dict(natural, anime_symbol="twin waterfalls of tears")
+    sad = dict(eyes_and_brows="drooping eyelids", mouth_and_cheeks="slight downturn",
+               expression="sadness", intensity="clear")
+    ordinary = _response(dict(sad, face_marks="none", anime_symbol="twin waterfalls of tears"))
+    assert ref._read_response(ordinary, "expression", ()) == dict(sad, face_marks="tears")
+
+
+def test_synthesis_corrects_swapped_anime_eyes_without_repeating_the_analysis(offline):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck", "position_1": "Links",
+            "image_2": image(0), "role_2": "Gesichtsausdruck", "position_2": "Rechts"}
+    eye = dict(expression="", eyes_and_brows="", mouth_and_cheeks="")
+    caption = "On the left, a woman with spiral eyes. On the right, a woman with heart-shaped eyes."
+    offline.side_effect = [
+        _response(dict(eye, anime_eyes="spiral eyes")), _response(dict(eye, anime_eyes="heart-shaped eyes")),
+        _response(dict(prompt=caption.replace("left", "other").replace("right", "left").replace("other", "right"))),
+        _response(dict(prompt=caption)),
+    ]
+    output = ref.OnekoOllamaReferencePrompt.execute("Zwei Frauen.", "vision", "anima", refs)
+    assert output.result[0] == caption and not output.ui["reference_warnings"]
+    assert offline.call_count == 4
+
+
+def test_bad_expression_json_skips_only_that_reference(offline):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck", "position_1": "Links"}
+    offline.side_effect = [_response({}), {"done_reason": "length"}, _response(dict(prompt="An elf in a forest."))]
+    output = ref.OnekoOllamaReferencePrompt.execute("Eine Elfe im Wald.", "vision", "anima", refs)
+    assert output.result[0] == "An elf in a forest."
+    assert "Bild 1" in output.ui["reference_warnings"][0]
+
+
+@pytest.mark.parametrize("features,expected", [
+    (_SHOCK, "shock"),
+    (dict(anime_mouth="oversized jagged teeth", anime_symbol="red cross-shaped anger mark on the forehead"), "anger"),
+])
+def test_distinctive_graphics_correct_weak_label(features, expected):
+    observed = dict(features, expression="concern", intensity="subtle", eyes_and_brows="tense", mouth_and_cheeks="")
+    evidence = ref._read_response(_response(observed), "expression", ())
+    assert (evidence["intensity"], evidence["expression"]) == ("intense", expected)
+
+
+def test_puffed_cheeks_are_used_only_with_graphic_evidence():
+    natural = dict(eyes_and_brows="narrowed", mouth_and_cheeks="noticeably puffed cheeks", expression="anger")
+    response = _response(dict(natural, anime_mouth="none", anime_eyes="none", anime_symbol="none"))
+    assert ref._read_response(response, "expression", ()) == natural
+    with_steam = _response(dict(natural, anime_mouth="none", anime_symbol=_POUT["anime_symbol"]))
+    assert ref._read_response(with_steam, "expression", ())["anime_mouth"] == _POUT["anime_mouth"]
+
+
+def test_spiral_eyes_do_not_imply_a_cat_mouth():
+    dizzy = dict(eyes_and_brows="wide", mouth_and_cheeks="slightly parted", expression="surprise",
+                 anime_eyes="spiral eyes", anime_symbol="stars circling the head", anime_mouth="tiny W-shaped cat mouth")
+    observed = ref._read_response(_response(dizzy), "expression", ())
+    assert "anime_mouth" not in observed and observed["mouth_and_cheeks"] == "slightly parted"
+    assert observed["anime_eyes"] == "spiral eyes" and observed["anime_symbol"] == "stars circling the head"
+
+
+def test_geometry_requires_paired_shapes_and_whiskers():
+    # Synthetic masks only. No user photos, filenames or model downloads.
+    detect = ref.reference_face_shapes.inspect_face
+    portrait = Image.new("RGB", (192, 192), "tan")
+    draw = ImageDraw.Draw(portrait)
+    draw.ellipse((50, 67, 72, 89), "black")
+    draw.ellipse((54, 71, 68, 85), "white")
+    assert not detect(portrait)
+    draw.ellipse((120, 67, 142, 89), "black")
+    draw.ellipse((124, 71, 138, 85), "white")
+    assert detect(portrait) == {"anime_eyes": "blank white circular eyes"}
+
+    portrait = Image.new("RGB", (192, 192), "tan")
+    draw = ImageDraw.Draw(portrait)
+    draw.line([(84, 105), (90, 114), (96, 106), (102, 114), (108, 105)], "black", width=3)
+    assert not detect(portrait)
+    for x in (51, 128):
+        for y in (101, 109, 117):
+            draw.rectangle((x, y, x + 12, y + 2), "black")
+    for view in (portrait, ImageOps.mirror(portrait)):
+        assert detect(view) == {"anime_mouth": "tiny W-shaped cat mouth", "anime_symbol": "drawn whisker marks"}
+
+
+def test_portrait_graphic_replaces_wrong_symbol_before_synthesis(offline):
+    portrait = Image.new("RGB", (192, 192), "tan")
+    ImageDraw.Draw(portrait).polygon([(152, 20), (162, 51), (152, 60), (142, 51)], "deepskyblue")
+    pixels = np.asarray(portrait, dtype=np.float32) / 255
+    refs = {"image_1": pixels, "role_1": "Gesichtsausdruck", "position_1": "Rechts"}
+    answer = "On the right, a woman shows clear joy with an oversized sweat drop at the temple."
+    offline.side_effect = [
+        _response(dict(anime_symbol="drool at the lip", face_marks="tears", eyes_and_brows="smiling",
+                       mouth_and_cheeks="wide grin", expression="joy", intensity="clear")),
+        _response(dict(prompt=answer)),
+    ]
+    output = ref.OnekoOllamaReferencePrompt.execute("Rechts eine Frau.", "vision", "moss_image", refs)
+    assert output.result[0] == answer and not output.ui["reference_warnings"]
+    synthesis = offline.call_args.args[1]["messages"][-1]["content"]
+    assert "oversized sweat drop at the temple" in synthesis and "drool" not in synthesis
+    assert "face_marks" not in synthesis
+
+
+@pytest.mark.parametrize("scene", ["Links lächelt die Frau.", "Links die Frau ohne Anime-Symbole.",
+                                  "On the left, a woman without tears."])
+def test_user_expression_override_does_not_leak_into_other_side(scene):
+    tears = dict(expression="grief", intensity="intense", anime_symbol="twin waterfalls of tears")
+    notes = [dict(role="Gesichtsausdruck", details=detail, placement=pos)
+             for pos, detail in [("left", tears), ("right", _SHOCK)]]
+    scene += " Rechts steht die Elfe."
+    left, right = ref.scene_text.prioritize_text(scene, notes)
+    assert "anime_symbol" not in left["details"] and right == notes[1]
+    assert ("left", tears["anime_symbol"]) not in ref._reference_phrases(scene, (left, right))
+
+
+def test_explicit_length_wins_over_graphic_effect_repair(offline):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck", "position_1": "Rechts"}
+    offline.side_effect = [_response(_SHOCK), _response(dict(prompt="An elf steps back."))]
+    result = ref.OnekoOllamaReferencePrompt.execute("Ein Satz über eine Elfe.", "vision", "moss_image", refs)
+    assert offline.call_count == 2 and result.result[0] == "An elf steps back."
 
 
 def test_scene_can_override_both_expression_and_background(offline):

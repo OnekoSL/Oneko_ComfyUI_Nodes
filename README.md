@@ -2,13 +2,17 @@
 
 Die Sammlung enthält **52 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. [Auto Sampler Settings](examples/README.md#auto-sampler-settings) wählt beim Modellwechsel die Sampling-Werte für Anima, MOSS und Krea 2. [Save Image](examples/README.md#save-image) zeigt die letzten zehn Bilder an und speichert jede Datei. Du kannst [Krea 2 mit Ollama](docs/NODE_KATALOG.md#krea-2-mit-ollama) für Text, Referenzbilder und Heldenporträts verwenden. Auch DiT Block Noise und Model Weight Randomize unterstützen Krea 2.
 
-[Modelldatenbank und Cycler](examples/README.md#zentrale-modelldatenbank) · [Cycler-Beispiel](examples/oneko_cycler_sampling.json) · [Separate Sampler-Node](examples/oneko_auto_sampler_settings.json) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait) · [Änderungen in 0.9.0](CHANGELOG.md#090--2026-12-27)
+[Modelldatenbank und Cycler](examples/README.md#zentrale-modelldatenbank) · [Cycler-Beispiel](examples/oneko_cycler_sampling.json) · [Separate Sampler-Node](examples/oneko_auto_sampler_settings.json) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait) · [Änderungen in 0.10.0](CHANGELOG.md#0100--2026-12-27)
+
+Beim ersten Laden mit aktiver Samplersteuerung speichert die **Modelldatenbank** die erkannten Samplerwerte der Datei. Im Editor kannst du **Erstwert** und **Manuell** unterscheiden. Deine eigenen Vorgaben bleiben erhalten.
 
 Oneko basiert auf einer ausgewählten Teilmenge der bisherigen eigenen Sammlung. Registrierung, Anzeigenamen, Menüs, Frontend-Erweiterungen und Ollama-Route verwenden Oneko. Das Paket enthält seine Implementierungen selbst und importiert das alte Nukun-Paket nicht.
 
 ## Ollama Reference Prompt
 
 Beschreibe in **Gewünschte Szene** direkt den Bildinhalt oder den Ablauf des Videos. Pro Bild wählst du eine Rolle und eine Position. Eine feste Position hat Vorrang vor Ortsangaben im Text. **Automatisch** folgt der Szenenbeschreibung. Bei Handlung, Aussehen und Kleidung entscheidet dein Text.
+
+Mit **Gesichtsausdruck** überträgst du natürliche und überzeichnete Mimik. Wähle für **Person** und **Gesichtsausdruck** dieselbe Position. So bleiben auch Spiralaugen, aufgeblasene Wangen oder ein gezeichneter Schweißtropfen bei der gewünschten Figur.
 
 Mit **Ausgabe** wählst du zwischen einem fertigen **Prompt**, sechs einzelnen Texten für den Ollama Prompt Refiner (**Präprompt**) oder **Beides**. [Rollen und Bedienung](examples/README.md#ollama-reference-prompt) · [Zwei Farbreferenzen](examples/oneko_ollama_reference_prompt.json) · [Vollständig verkabelter MOSS-Refiner](examples/oneko_ollama_reference_refiner.json)
 
@@ -64,7 +68,7 @@ Aus dem Ordner `ComfyUI/custom_nodes` installieren:
 git clone https://github.com/OnekoSL/Oneko_ComfyUI_Nodes.git
 ```
 
-Für genau diese Version beim Klonen `--branch v0.9.0` ergänzen.
+Für genau diese Version beim Klonen `--branch v0.10.0` ergänzen.
 
 Die Abhängigkeiten mit **derselben Python-Umgebung wie ComfyUI** installieren, sofern sie dort fehlen:
 
@@ -76,7 +80,7 @@ Danach ComfyUI neu starten. Die Nodes erscheinen unter `Oneko/01 Loaders` bis `O
 
 ## Voraussetzungen je Funktion
 
-- **Basis:** eine aktuelle kompatible ComfyUI-Installation mit ihren eigenen Torch-, Torchaudio-, NumPy- und Pillow-Abhängigkeiten. Die modularen Audio-Nodes verwenden die V3-/Autogrow-API. Der aktuelle Quellstand wurde auf CPU mit ComfyUI **0.46.0** und Python **3.12.10** geprüft. MOSS-Funktionen benötigen einen Core-Stand mit MOSS-Unterstützung; Umfang und frühere Browser-/Modellabnahmen stehen im [Validierungsprotokoll](docs/VALIDIERUNG.md).
+- **Basis** ist eine aktuelle kompatible ComfyUI-Installation mit Torch, Torchaudio, NumPy, Pillow und SciPy. Die modularen Audio-Nodes verwenden die V3-/Autogrow-API. Der aktuelle Quellstand wurde mit ComfyUI **0.50.0** und Python **3.12.10** geprüft. MOSS-Funktionen benötigen einen Core-Stand mit MOSS-Unterstützung. Details stehen im [Validierungsprotokoll](docs/VALIDIERUNG.md).
 - **Ollama:** ein erreichbarer Ollama-Dienst und selbst gewählte installierte Text-/Vision-Modelle. Default-URL: `http://127.0.0.1:11434`. Das Paket lädt keine Modelle automatisch herunter. Modelllisten werden über `/oneko/ollama/models` bereitgestellt.
 - **HiResFix Tiled:** benötigt das aktive Originalpaket `ComfyUI_UltimateSDUpscale` mit `UltimateSDUpscaleNoUpscale`. Der H3-Fork ist dafür nicht erforderlich.
 - **Wan-Video:** passende Wan-2.2-TI2V-5B-Modelle und VAE. Segmentzusammenbau benötigt die in `requirements.txt` deklarierten Pakete `imageio` und `imageio-ffmpeg` mit einem unterstützten Codec.

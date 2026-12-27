@@ -1,4 +1,4 @@
-"""Local, opt-in sampling overrides shared by the Cyclers and Auto Sampler Settings."""
+"""Manual sampling overrides and first-load observations shared by all Oneko samplers."""
 
 import hashlib
 import json
@@ -104,13 +104,19 @@ def _entry(section, fields):
     return entry
 
 
+def _revision(data):
+    # A model finishing its first load must not invalidate an open editor or
+    # trigger another load. Only manual settings affect sampling and conflicts.
+    manual = [data["models"], data["model_types"]]
+    return hashlib.sha256(json.dumps(manual, sort_keys=True).encode()).hexdigest()
+
+
 def read_database():
     """Missing files mean factory settings. Never overwrite an unreadable database."""
     try:
         with database_path().open("rb") as stream:
             raw = stream.read(_MAX_BYTES + 1)
     except FileNotFoundError:
-        raw = b""
         data = {"version": 1, "model_types": {}, "models": {}}
     except OSError as exc:
         raise DatabaseError("Modelldatenbank nicht lesbar.") from exc
@@ -122,9 +128,10 @@ def read_database():
         except (ValueError, RecursionError) as exc:
             raise DatabaseError("Ungültiges JSON in model_database.json.") from exc
         if (not isinstance(data, dict) or data.get("version") != 1
-                or not isinstance(data.get("models"), dict) or not isinstance(data.get("model_types"), dict)):
+                or not isinstance(data.get("models"), dict) or not isinstance(data.get("model_types"), dict)
+                or not isinstance(data.get("detected", {}), dict)):
             raise DatabaseError("Unbekanntes Format in model_database.json.")
-    return data, hashlib.sha256(raw).hexdigest()
+    return data, _revision(data)
 
 
 def _file_settings(data, key):
@@ -159,6 +166,11 @@ def _lookup(entries, section, candidates):
     return {}
 
 
+def _recorded(data, key):
+    name = _match_key("models", key)
+    return any(_match_key("models", existing) == name for existing in data.get("detected", {}))
+
+
 def lookup(key, detected_type, requested_type):
     """An invalid entry must not halt an automatic queue or mask other models."""
     family = (requested_type or "").strip() or detected_type
@@ -167,9 +179,41 @@ def lookup(key, detected_type, requested_type):
         item = _file_settings(data, key)
         family = type_name((requested_type or "").strip() or item.get("model_type") or detected_type)
         defaults = _lookup(data["model_types"], "model_types", [family])
-        return family, defaults, item, ""
+        return family, defaults, item, "", _recorded(data, key)
     except DatabaseError as exc:
-        return type_name(family), {}, {}, str(exc)
+        return type_name(family), {}, {}, str(exc), False
+
+
+def _write_database(data):
+    raw = (json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    if len(raw) > _MAX_BYTES:
+        raise DatabaseError("Modelldatenbank wäre größer als 4 MiB.")
+    target = database_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # A concurrent reader sees either the complete old file or the complete new one.
+    stream = tempfile.NamedTemporaryFile(dir=target.parent, delete=False, suffix=".tmp")
+    tmp = Path(stream.name)
+    try:
+        with stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def record_first_load(key, fields, profile, reason):
+    """Insert once. Reading the latest data under the editor lock preserves concurrent edits."""
+    key = _key("models", key)
+    snapshot = _entry("models", fields)
+    snapshot.update(profile=profile, reason=reason)
+    with _LOCK:
+        data, _ = read_database()
+        if _recorded(data, key):
+            return
+        data.setdefault("detected", {})[key] = snapshot
+        _write_database(data)
 
 
 def save_entry(section, name, fields, revision):
@@ -187,20 +231,5 @@ def save_entry(section, name, fields, revision):
         items.pop(previous, None)
         if entry is not None:
             items[key] = entry
-        raw = (json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
-        if len(raw) > _MAX_BYTES:
-            raise DatabaseError("Modelldatenbank wäre größer als 4 MiB.")
-        target = database_path()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        # A concurrent reader sees either the complete old file or the complete new one.
-        stream = tempfile.NamedTemporaryFile(dir=target.parent, delete=False, suffix=".tmp")
-        tmp = Path(stream.name)
-        try:
-            with stream:
-                stream.write(raw)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(tmp, target)
-        finally:
-            tmp.unlink(missing_ok=True)
-        return hashlib.sha256(raw).hexdigest()
+        _write_database(data)
+        return _revision(data)

@@ -10,6 +10,8 @@ from comfy_execution.graph_utils import ExecutionBlocker
 from PIL import ImageColor
 
 from . import krea2_prompt as krea2
+from . import reference_expression as expression
+from . import reference_face_shapes
 from . import reference_scene as scene_text
 from .anima_details import clarify_boot_height, frame_full_body, full_body_tags, missing_details
 from .anima_tags import validate_anima_counts
@@ -109,7 +111,8 @@ RESPONSE_FIELDS = {
         "details": {"type": "string", "maxLength": 480, "description": "Setting, depth, light and atmosphere."},
     },
     "expression": {
-        "face_marks": {"type": "string", "enum": ["", "sweat", "tears", "sweat and tears"],
+        **{key: {"type": "string", "enum": ["none", *values]} for key, values in expression.EFFECTS.items()},
+        "face_marks": {"type": "string", "enum": ["none", "sweat", "tears", "sweat and tears"],
                        "description": "Visible expressive droplets only. Check where each starts."},
         "eyes_and_brows": {"type": "string", "maxLength": 100,
                            "description": "Eyelid tension and eyebrow movement."},
@@ -396,14 +399,14 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
     elif role == "Gesichtsausdruck":
         field = "expression"
         observation = (
-            "Read only the main face. Use short English phrases for eyes, brows and mouth. "
-            "For face_marks, beads on a temple or cheek away from the lid are sweat. A tear starts at the "
-            "lower eyelid. Leave empty when absent. In drawings these marks can be stylized. "
-            "Name the expression as a single noun. Distinguish fear (alert open eyes, lifted inner brows, "
-            "tense parted lips, sometimes sweat) from sadness (drooping eyelids, downturned lips) and "
+            expression.OBSERVE +
+            "Describe eyes and brows, mouth and cheeks in short phrases. face_marks: use none for dry skin. "
+            "Sweat starts on skin, tears start at an eyelid. Name the emotion as a single noun. "
+            "Distinguish fear (alert open eyes, lifted inner brows, tense parted lips) from sadness (drooping "
+            "eyelids, downturned lips) and "
             "surprise (relaxed round mouth). Lowered brows and a tense jaw can show anger. "
-            "Consider other expressions equally. Rate visible intensity. Leave unclear fields empty, "
-            "all fields if no face is readable. " + focus
+            "Consider other expressions equally. Rate visible intensity. Leave all fields empty if no face is readable. "
+            + focus
         )
     elif role == "Style":
         field = "style"
@@ -464,6 +467,10 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
     try:
         details = _chat_text(ollama_url, model, message, field, {**options, "num_predict": 1536},
                              pose_positions=pose_positions)
+        if field == "expression" and isinstance(details, dict) and details:
+            shapes = reference_face_shapes.inspect_face(_image_tensor_to_pil(frame))
+            if shapes:
+                details = expression.visible_expression({**details, **shapes})
         if field == "poses":
             poses, gestures = details
             disputed = {action: owners for action, owners in gestures.items() if len(owners) > 1}
@@ -615,10 +622,14 @@ def _reference_phrases(instruction, notes):
         if not isinstance(detail, dict):
             continue
         role, pos = note["role"], note.get("placement")
-        if role == "Gesichtsausdruck" and detail.get("intensity") and detail.get("expression"):
+        if role == "Gesichtsausdruck":
             scene = _target_clause(instruction, pos)
             if not scene_text.has_expression(scene):
-                yield pos, (detail["intensity"] + " " + detail["expression"]).lower()
+                for key in expression.EFFECTS:
+                    if detail.get(key):
+                        yield pos, detail[key]
+                if detail.get("intensity") and detail.get("expression"):
+                    yield pos, (detail["intensity"] + " " + detail["expression"]).lower()
         elif role == "Hintergrund":
             scene = _target_clause(instruction, None)
             if (detail.get("time_of_day") and not scene_text.has_time(scene)
@@ -770,6 +781,15 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
                 "Keep identity, hair, gaze and pose from their own sources. Never add a person or apply one "
                 "expression to everyone. Without a fixed position, follow the scene or use the main subject."
             )
+            if any(n["role"] == "Gesichtsausdruck" and any(k in n["details"] for k in expression.EFFECTS)
+                   for n in notes):
+                parts.append(
+                    "Keep each supplied anime_eyes, anime_mouth and anime_symbol phrase verbatim on that face, "
+                    "even in a different medium. These are local visual shapes, not a style for the whole scene. "
+                    "They take priority over ordinary eye and mouth descriptions. Keep the written actions. "
+                    "Never replace symbols with an emotion, add them to another face or print labels. "
+                    "Give each positioned figure its own sentence with its position and facial details together."
+                )
     if instruction:
         priority = "Preserve" if target_profile in ("moss_image", "anima", "krea2") else "Lead with"
         parts.append(
@@ -884,23 +904,6 @@ def _read_poses(result, positions):
     return poses, assignments
 
 
-def _visible_expression(features):
-    """Keep ambiguous reactions tied to the combination of visible facial cues."""
-    emotion = features.get("expression", "").casefold()
-    if not emotion:
-        features.pop("intensity", None)
-        if not (features.get("eyes_and_brows") or features.get("mouth_and_cheeks")):
-            return {}
-    if emotion in {"sadness", "worry", "concern", "distress"} and features.get("face_marks") == "sweat":
-        eyes = features.get("eyes_and_brows", "").casefold()
-        mouth = features.get("mouth_and_cheeks", "").casefold()
-        if (re.search(r"\b(?:wide\w*|open)\b", eyes) and re.search(r"\b(?:raised|lifted|arched)\b", eyes)
-                and re.search(r"\b(?:parted|open|trembling)\b", mouth)
-                and not re.search(r"\b(?:closed|droop\w*|downcast|narrow\w*)\b", eyes)):
-            features["expression"] = "fear"
-    return features
-
-
 def _read_response(answer, field, nonempty, pose_positions=()):
     if answer.get("done_reason") == "length":
         if field == "both":
@@ -929,6 +932,15 @@ def _read_response(answer, field, nonempty, pose_positions=()):
         features = {}
         for key, spec in RESPONSE_FIELDS[field].items():
             # Compatible servers may still use the basic face/hair and expression fields.
+            if key in expression.EFFECTS:
+                # Ignore unknown or malformed optional symbols instead of losing the entire expression.
+                value = result.get(key)
+                if isinstance(value, str):
+                    for effect in expression.EFFECTS[key]:
+                        if effect.casefold() == value.strip().casefold():
+                            features[key] = effect
+                            break
+                continue
             optional = key in {"facial_hair", "intensity", "face_marks", "landmark", "time_of_day"}
             value = result.get(key, "") if optional else result[key]
             if not isinstance(value, str):
@@ -943,7 +955,7 @@ def _read_response(answer, field, nonempty, pose_positions=()):
             if value:
                 features[key] = value
         if field == "expression":
-            return _visible_expression(features)
+            return expression.visible_expression(features)
         if field == "background" and not features:
             raise ValueError("Keine Umgebungsmerkmale erkannt")
         if field == "style" and not features:
@@ -1121,6 +1133,9 @@ def _chat_text(ollama_url, model, message, field, options, *, system=None, max_c
             return postprocess(result, retry=bool(attempt)) if postprocess else result
         except (KeyError, TypeError, ValueError) as error:
             if attempt:
+                if field == "expression":
+                    # Preserve the remaining references and report the unreadable expression in _observe_scene.
+                    return {}
                 raise RuntimeError(f"Ollama {model} – ungültige Antwort für {field} auch nach Korrektur: {error}") from error
             if answer.get("done_reason") == "length":
                 available = options["num_ctx"] - (answer.get("prompt_eval_count") or 0)
@@ -1338,10 +1353,12 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                 if draft is None:
                     raise
                 result = draft
-            if missing and cues and result and target_profile in ("anima", "moss_image", "krea2") and not (
+            if missing and result and target_profile not in TAG_PROFILES and not (
                     requested_length or max_chars or detail_level == "Kompakt"):
                 fields = result if isinstance(result, dict) else {"prompt": result}
-                scene_text.restore_omissions(fields, instruction, cues)
+                if cues and target_profile in ("anima", "moss_image", "krea2"):
+                    scene_text.restore_omissions(fields, instruction, cues)
+                expression.restore_effects(fields, phrases, _contains_phrase)
                 result = fields["prompt"] if isinstance(result, str) else fields
                 missing = _missing_phrases(result, cues) + _missing_phrases(result, phrases)
             if missing:

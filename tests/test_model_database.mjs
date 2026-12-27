@@ -20,6 +20,16 @@ test("file settings and free type defaults preserve numeric zero and omit blank 
     assert.deepEqual(entryFields(form, "model_types"), common);
 });
 
+test("editing only CFG does not pin prefilled values or lose manual fields", () => {
+    const defaults = { model_type: "MOSS", variant: "standard", steps: 30, cfg: 3, sampler_name: "euler" };
+    const form = Object.entries(defaults).map(([field, value]) => [field, String(value)]);
+    assert.deepEqual(entryFields(form, "models", defaults), {});
+    form.find(([name]) => name === "cfg")[1] = "0";
+    assert.deepEqual(entryFields(form, "models", defaults), { cfg: 0 });
+    delete defaults.steps; // Already manual, even though its value happens to match the first run.
+    assert.deepEqual(entryFields(form, "models", defaults), { cfg: 0, steps: 30 });
+});
+
 test("install the editor once without serializing buttons or changing cycled model values", () => {
     for (const type of ["OnekoDiffusionClipVaeCyclerLoader", "OnekoCheckpointCyclerLoader", "OnekoAutoSamplerSettings"]) {
         const widgets = [{ name: "unet_name", value: "next.safetensors" }];

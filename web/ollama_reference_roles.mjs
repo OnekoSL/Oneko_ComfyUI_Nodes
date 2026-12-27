@@ -39,8 +39,8 @@ const roleHelp = new Map([
         "Gib einer bereits vorgesehenen Figur diese Merkmale, ohne eine weitere Person hinzuzufügen.",
     ]],
     ["Gesichtsausdruck", [
-        "Ausdruck und Stärke zusammen mit sichtbaren Merkmalen an Augen, Brauen und Mund. Die Mimik hat Vorrang vor dem Gesichtsausdruck im Porträt.",
-        "Wähle dieselbe Position wie bei „Person“. Bei mehreren Gesichtern im Quellbild zählt das Hauptgesicht.",
+        "Ausdruck und Stärke des Hauptgesichts. Bei überzeichneter Mimik zählen auch besondere Augenformen, Schmollbacken, Katzenmund und Symbole wie ein großer Schweißtropfen.",
+        "Wähle dieselbe Position wie bei „Person“. Die Mimik hat Vorrang vor dem Porträt. Ein ausdrücklich gewünschter Ausdruck im Szenentext geht vor.",
     ]],
     ["Pose", [
         "Körperhaltung, Blickrichtung, Gesten sowie die Stellung von Armen und Beinen.",

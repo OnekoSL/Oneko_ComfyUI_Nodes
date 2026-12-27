@@ -151,7 +151,11 @@ test("each role explains its features and use, without changing values or replac
         assert.equal(title, role);
         assert.ok(features.trim() && usage.trim());
         if (role === "Hintergrund") assert.match(features, /Tageszeit/);
-        if (role === "Gesichtsausdruck") assert.match(features, /Stärke/);
+        if (role === "Gesichtsausdruck") {
+            assert.match(features, /Stärke/);
+            assert.match(features, /Augenformen/);
+            assert.match(usage, /Position/);
+        }
         if (role === "Style") assert.match(usage, /Handlung/);
         if (role === "Person") assert.match(features, /Vorrang/);
         assert.deepEqual(rendered.at(-1), [node.id, widget.tooltip]);
