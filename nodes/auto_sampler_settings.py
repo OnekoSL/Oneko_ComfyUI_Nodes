@@ -10,10 +10,14 @@ from dataclasses import dataclass
 
 import comfy.samplers
 import comfy.utils
+from comfy_execution.graph import ExecutionBlocker
 import folder_paths
 
+from . import model_database as database
+from . import model_database_routes  # Register the shared editor during ComfyUI startup.
 
-_FAMILIES = {"anima": "Anima", "moss_image": "MOSS", "krea2": "Krea 2"}
+_TYPE_INPUT = ("STRING", {"default": "", "advanced": True, "placeholder": "Automatisch",
+                          "tooltip": "Freier Modelltyp für diesen Workflow. Leer lassen für die Modelldatenbank und die erkannte Architektur."})
 _PROFILES = ["Oneko (2 Phasen)", "Core (1 Phase)"]
 _MODES = ["Automatisch", "Standard", "Turbo"]
 _MAX_HEADER = 16 * 1024 * 1024
@@ -23,7 +27,7 @@ def _basename(name):
     return name.replace("\\", "/").rsplit("/", 1)[-1]
 
 
-def _model_file(model, model_name):
+def _model_file(model, model_name, category=None):
     # Core stores the original diffusion/checkpoint path on the patcher and its
     # clones. Never invoke the factory or treat a supplied string as an absolute path.
     factory = getattr(model, "cached_patcher_init", None)
@@ -33,7 +37,7 @@ def _model_file(model, model_name):
             return os.fspath(path), os.fspath(path)
     name = (model_name or "").strip().replace("\\", "/")
     if name and not re.search(r"(^/|:|\x00|(?:^|/)\.\.(?:/|$))", name):
-        for folder in ("diffusion_models", "checkpoints"):
+        for folder in (category,) if category else database.MODEL_FOLDERS:
             path = folder_paths.get_full_path(folder, name)
             if path:
                 return path, name
@@ -56,8 +60,8 @@ def _family(model, name):
     base = getattr(model, "model", None)
     config = getattr(getattr(base, "model_config", None), "unet_config", {}) or {}
     architecture = config.get("image_model")
-    if architecture:
-        return _FAMILIES.get(architecture, "Andere")
+    if isinstance(architecture, str) and architecture.strip():
+        return database.type_name(architecture)
     # Legacy loaders may supply only a file name or the model class.
     label = type(base).__name__ + " " + "/".join(name.replace("\\", "/").split("/")[-2:])
     if re.search(r"krea[-_ ]?2", label, re.I):
@@ -201,26 +205,27 @@ def _nearby_source(path, source):
         return None, ""
 
 
-def _detect(model, model_name, mode, rules):
-    path, name = _model_file(model, model_name)
-    filename = _basename(name)
-    family = _family(model, name)
+def _detect(path, filename, family, mode, rules, item, defaults):
     if mode in ("Standard", "Turbo"):
-        return family, filename, mode == "Turbo", "manuell"
+        return mode == "Turbo", "manuell"
     for line in (rules or "").splitlines():
         target, sep, option = line.rpartition("=")
         option = option.strip().casefold()
         if sep and filename and target.strip().casefold() == filename.casefold() and option in ("turbo", "standard"):
-            return family, filename, option == "turbo", "Dateiregel"
+            return option == "turbo", "Dateiregel"
 
+    if item.get("variant") in ("standard", "turbo"):
+        return item["variant"] == "turbo", "Modelldatenbank (Datei)"
     variant, reason = _file_variant(path, filename)
     if variant is not None:
-        return family, filename, variant, reason
+        return variant, reason
     inferred, evidence = _nearby_source(path, reason)
     if inferred is not None:
-        return family, filename, inferred, f"Abgeleitet über lokale Quelle {reason} – {evidence}"
+        return inferred, f"Abgeleitet über lokale Quelle {reason} – {evidence}"
+    if defaults.get("variant") in ("standard", "turbo"):
+        return defaults["variant"] == "turbo", "Modelldatenbank (Typvorgabe)"
     reason = reason or "keine eindeutige Kennzeichnung"
-    return family, filename, family == "Krea 2", f"Annahme für {family} ({reason})"
+    return family == "Krea 2", f"Annahme für {family} ({reason})"
 
 
 @dataclass(frozen=True)
@@ -250,10 +255,10 @@ def _settings(family, turbo, dual):
 
 class OnekoAutoSamplerSettings:
     CATEGORY = "Oneko/05 Sampling"
-    FUNCTION = "settings"
+    FUNCTION = "settings_with_info"
     DESCRIPTION = (
-        "Erkennt Anima, MOSS und Krea 2 und wählt die Samplerwerte für Standard oder Turbo. "
-        "Verbinde die Ausgänge mit den entsprechenden Widgets. info zeigt die Entscheidung in JSON View."
+        "Erkennt Standard und Turbo. Die Modelldatenbank speichert eigene Werte pro Datei und freiem Modelltyp. "
+        "info zeigt die Entscheidung in JSON View."
     )
     # As in Noise Profile Cycler, use the actual menu lists. These also connect
     # to legacy KSampler widgets, which validate the entire list as their type.
@@ -287,13 +292,42 @@ class OnekoAutoSamplerSettings:
                 "rules": ("STRING", {"default": "", "multiline": True, "advanced": True,
                                      "placeholder": "MeinModell.safetensors = turbo",
                                      "tooltip": "Optional eine Regel je Zeile. Exakter Dateiname mit Endung = turbo oder = standard. Gilt bei Automatisch."}),
+                "model_type": _TYPE_INPUT,
             },
         }
 
-    def settings(self, model, mode=_MODES[0], profile=_PROFILES[0], model_name="", rules=""):
-        family, filename, turbo, reason = _detect(model, model_name, mode, rules)
+    @classmethod
+    def IS_CHANGED(cls, **kwargs):
+        return database.fingerprint()
+
+    def settings_with_info(self, **kwargs):
+        result = self.settings(**kwargs)
+        return {"result": result, "ui": {"oneko_sampling": [result[-1]]}}
+
+    def settings(self, model, mode=_MODES[0], profile=_PROFILES[0], model_name="", rules="",
+                 model_type="", category=None):
+        path, name = _model_file(model, model_name, category)
+        filename = _basename(name)
+        key = database.model_key(path, model_name if category else name, category)
+        architecture = _family(model, name)
+        family, defaults, item, warning = database.lookup(key, architecture, model_type)
+        # A user-defined type may override just one field of a known architecture.
+        builtin = family if family in database.TYPE_LABELS.values() else architecture
+        turbo, reason = _detect(path, filename, builtin, mode, rules, item, defaults)
+        # A forced Turbo selection must not inherit e.g. 52 steps from a RAW-only entry.
+        values = {}
+        sources = []
+        for label, entry in (("Modelltyp", defaults), ("Datei", item)):
+            if entry and entry.get("variant", "auto") in ("auto", "turbo" if turbo else "standard"):
+                values.update(entry)
+                sources.append(label)
         dual = profile == _PROFILES[0]
-        plan = _settings(family, turbo, dual)
+        base = _settings(builtin, turbo, dual)
+        if dual and values.get("steps") == 1:
+            warning = "Zwei Phasen benötigen mindestens zwei Schritte. Die Schrittzahl wurde auf 2 erhöht."
+        plan = _Settings(max(2 if dual else 1, values.get("steps", base.steps)), values.get("cfg", base.cfg),
+                         values.get("sampler_name", base.first), values.get("sampler_name_2", base.second),
+                         values.get("scheduler", base.scheduler))
         # Extension samplers can be registered after Oneko imports.
         available = comfy.samplers.KSampler.SAMPLERS
         first = plan.first if plan.first in available else "er_sde" if "er_sde" in available else "euler"
@@ -301,25 +335,73 @@ class OnekoAutoSamplerSettings:
         if not dual:
             second = first
         scheduler = plan.scheduler if plan.scheduler in comfy.samplers.KSampler.SCHEDULERS else "simple"
-        switch = round(plan.steps * 0.6) if dual else plan.steps
+        switch = values.get("switch_step", round(plan.steps * 0.6)) if dual else plan.steps
+        if dual and not 0 < switch < plan.steps:
+            switch = round(plan.steps * 0.6)
+            warning = "Phasenwechsel außerhalb der Schrittzahl. Es gelten 60 %."
         # Core uses the exponential Flux shift for Krea 2, AuraFlow expects the factor.
-        shift = {"MOSS": 5.0, "Anima": 3.0, "Krea 2": math.exp(1.15)}.get(family, 1.0)
+        default_shift = {"MOSS": 5.0, "Anima": 3.0, "Krea 2": math.exp(1.15)}.get(builtin, 1.0)
+        shift = values.get("shift", default_shift)
         data = {
             "Datei": filename, "Modell": family, "Variante": "Turbo" if turbo else "Standard",
             "Erkennung": reason, "Profil": profile, "Sampler": [first, second] if dual else [first],
             "Scheduler": scheduler, "Steps": plan.steps, "CFG": plan.cfg, "Wechsel": switch,
             "Shift (AuraFlow)": round(shift, 5),
+            "Architektur": architecture, "Modellschlüssel": key, "Datenbank": sources,
         }
-        missing = [s for s in dict.fromkeys((plan.first, plan.second)) if s not in available]
+        if warning:
+            data["Warnung"] = warning
+        wanted = (plan.first, plan.second) if dual else (plan.first,)
+        missing = [s for s in dict.fromkeys(wanted) if s not in available]
         if missing:
             data["Fehlende Sampler"] = missing
         if scheduler != plan.scheduler:
             data["Fehlender Scheduler"] = plan.scheduler
-        if family == "MOSS" and turbo:
+        if builtin == "MOSS" and turbo:
             data["Hinweis"] = "Experimentelle Turbo-Startwerte für MOSS. Angaben des Modellautors prüfen."
-        if family == "Andere":
-            data["Hinweis"] = "Generische Startwerte. shift_auraflow bei anderen Modellfamilien nicht anschließen."
+        if builtin not in database.TYPE_LABELS.values() and "shift" not in values:
+            data["Hinweis"] = "Für diesen Modelltyp sind keine AuraFlow-Werte hinterlegt. shift_auraflow frei lassen."
         return first, second, scheduler, plan.steps, plan.cfg, switch, shift, turbo, json.dumps(data, ensure_ascii=False)
+
+
+class SamplingLoader:
+    """Keep the original loader functions and output indexes intact."""
+
+    FUNCTION = "load_with_sampler"
+
+    @staticmethod
+    def sampling_inputs():
+        return {
+            "sampler_mode": (["Aus", *_MODES], {"default": "Aus", "tooltip": "Automatisch aktiviert die zusätzlichen Sampler-Ausgänge. Aus lässt sie inaktiv."}),
+            "sampler_profile": (_PROFILES, {"default": _PROFILES[0]}),
+            "model_type": _TYPE_INPUT,
+        }
+
+    @classmethod
+    def IS_CHANGED(cls, sampler_mode="Aus", **kwargs):
+        if sampler_mode == "Aus":
+            return False
+        for field, folder in (("unet_name", "diffusion_models"), ("ckpt_name", "checkpoints")):
+            name = kwargs.get(field)
+            if isinstance(name, str) and name:
+                return database.fingerprint(database.model_key(None, name, folder))
+        return database.fingerprint()
+
+    def load_with_sampler(self, sampler_mode="Aus", sampler_profile=_PROFILES[0], model_type="", **inputs):
+        if "unet_name" in inputs:
+            outputs = self.load_models(**inputs)
+            category, name = "diffusion_models", inputs["unet_name"]
+        else:
+            outputs = self.load_checkpoint(**inputs)
+            category, name = "checkpoints", inputs["ckpt_name"]
+        if sampler_mode == "Aus":
+            # Only consumers of disabled settings are skipped. MODEL, CLIP and VAE remain usable.
+            info = json.dumps({"Hinweis": "Sampler-Ausgänge inaktiv. sampler_mode auf Automatisch stellen."})
+            extra = (ExecutionBlocker(None),) * (len(OnekoAutoSamplerSettings.RETURN_TYPES) - 1) + (info,)
+        else:
+            extra = OnekoAutoSamplerSettings().settings(outputs[0], sampler_mode, sampler_profile, name,
+                                                        model_type=model_type, category=category)
+        return {"result": outputs + extra, "ui": {"oneko_sampling": [extra[-1]]}}
 
 
 NODE_CLASS_MAPPINGS = {"OnekoAutoSamplerSettings": OnekoAutoSamplerSettings}

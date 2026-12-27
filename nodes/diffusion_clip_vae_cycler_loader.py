@@ -5,6 +5,8 @@ import comfy.model_base
 import folder_paths
 from nodes import CLIPLoader, UNETLoader, VAELoader
 
+from .auto_sampler_settings import OnekoAutoSamplerSettings, SamplingLoader
+
 
 WEIGHT_DTYPES = ("default", "fp8_e4m3fn", "fp8_e4m3fn_fast", "fp8_e5m2")
 CLIP_DEVICES = ("default", "cpu")
@@ -69,7 +71,7 @@ def _vae_names():
     return VAELoader.vae_list(VAELoader)
 
 
-class OnekoDiffusionClipVaeCyclerLoader:
+class OnekoDiffusionClipVaeCyclerLoader(SamplingLoader):
     @classmethod
     def INPUT_TYPES(cls):
         unet_names = _unet_names()
@@ -123,9 +125,10 @@ class OnekoDiffusionClipVaeCyclerLoader:
                     },
                 ),
             },
+            "optional": cls.sampling_inputs(),
         }
 
-    RETURN_TYPES = ("MODEL", "CLIP", "VAE", "STRING", "STRING", "STRING", "STRING", "STRING", "STRING")
+    RETURN_TYPES = ("MODEL", "CLIP", "VAE") + ("STRING",) * 6 + OnekoAutoSamplerSettings.RETURN_TYPES
     RETURN_NAMES = (
         "MODEL",
         "CLIP",
@@ -136,10 +139,10 @@ class OnekoDiffusionClipVaeCyclerLoader:
         "clip_name",
         "vae_name",
         "folder",
-    )
-    FUNCTION = "load_models"
+    ) + OnekoAutoSamplerSettings.RETURN_NAMES
+    OUTPUT_TOOLTIPS = ("",) * 9 + OnekoAutoSamplerSettings.OUTPUT_TOOLTIPS
     CATEGORY = "Oneko/01 Loaders"
-    DESCRIPTION = "Loads a separate diffusion model, CLIP/text encoder, and VAE in one cycler-friendly wrapper node."
+    DESCRIPTION = "Lädt Diffusionsmodell, Textencoder und VAE. sampler_mode aktiviert optional die Sampler-Ausgänge mit gemeinsamer Modelldatenbank."
 
     def load_models(
         self,

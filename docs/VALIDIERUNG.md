@@ -1,5 +1,13 @@
 # Validierungsstand
 
+## Release 0.9.0 — 27.12.2026
+
+Unter ComfyUI 0.50.0 bestanden **2.156 Python-Tests und 123 Untertests** im CPU-Modus sowie **104 JavaScript-Tests**. Zwei Tests für symbolische Links wurden wegen fehlender Windows-Rechte übersprungen. Für einen GPU-Test standen die benötigten 3 GiB freier Grafikspeicher nicht zur Verfügung.
+
+In einer isolierten ComfyUI-Instanz ließen sich die Beispiele [mit Cycler](../examples/oneko_cycler_sampling.json) und [mit separater Node](../examples/oneko_auto_sampler_settings.json) öffnen. Beide bestanden die Prompt-Validierung. Im bisherigen Beispiel blieb die Automatik des Loaders aus. Im neuen Beispiel steuerte der Loader beide Phasen. Der Browsertest des Editors umfasste Dateiauswahl, Wechsel zum zuletzt verwendeten Modell, Speichern, erneutes Öffnen und Löschen mit einer getrennten Testdatenbank.
+
+Bei 118 lokalen Safetensors-Headern lieferten der Diffusion-Cycler und die separate Node dieselben Modellschlüssel und Samplerwerte. Der Vergleich verwendete die Architekturangaben aus den Headern. Ein GPU-Bildvergleich war kein Teil des Tests.
+
 ## Release 0.8.0 — 27.12.2026
 
 Im isolierten Quellstand mit 52 Nodes bestanden unter ComfyUI 0.50.0 **2.135 Python-Tests und 123 Untertests** im CPU-Modus. Zusätzlich bestanden **101 JavaScript-Tests**. Windows erlaubte in zwei Tests keine symbolischen Links. Ein GPU-Test für Noise Profile Blend benötigte 3 GiB freien Grafikspeicher und wurde ebenfalls übersprungen.

@@ -2,7 +2,7 @@
 
 Die Sammlung enthält **52 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. [Auto Sampler Settings](examples/README.md#auto-sampler-settings) wählt beim Modellwechsel die Sampling-Werte für Anima, MOSS und Krea 2. [Save Image](examples/README.md#save-image) zeigt die letzten zehn Bilder an und speichert jede Datei. Du kannst [Krea 2 mit Ollama](docs/NODE_KATALOG.md#krea-2-mit-ollama) für Text, Referenzbilder und Heldenporträts verwenden. Auch DiT Block Noise und Model Weight Randomize unterstützen Krea 2.
 
-[Änderungen in 0.8.0](CHANGELOG.md#080--2026-12-27) · [Sampler-Beispiel](examples/oneko_auto_sampler_settings.json) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait)
+[Modelldatenbank und Cycler](examples/README.md#zentrale-modelldatenbank) · [Cycler-Beispiel](examples/oneko_cycler_sampling.json) · [Separate Sampler-Node](examples/oneko_auto_sampler_settings.json) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait) · [Änderungen in 0.9.0](CHANGELOG.md#090--2026-12-27)
 
 Oneko basiert auf einer ausgewählten Teilmenge der bisherigen eigenen Sammlung. Registrierung, Anzeigenamen, Menüs, Frontend-Erweiterungen und Ollama-Route verwenden Oneko. Das Paket enthält seine Implementierungen selbst und importiert das alte Nukun-Paket nicht.
 
@@ -24,7 +24,7 @@ ollama pull hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P
 
 | Bereich | Nodes | Schwerpunkt |
 |---|---:|---|
-| Loader | 2 | Checkpoint-Cycler und Diffusion/CLIP/VAE-Cycler |
+| Loader | 2 | Checkpoint-Cycler und Diffusion/CLIP/VAE-Cycler mit optionalen Sampler-Ausgängen und gemeinsamer Modelldatenbank |
 | Text und Ollama | 8 | Vokabular, MiniMax-H3-Promptaufbau, Heldenporträts, Bildreferenzen mit Rollen, Bild-/Videoprompts und Captioning |
 | Conditioning | 6 | CLIP Sculpt, T5/Qwen-Ausgleich, Diagnose, Anpassung und Token Randomize |
 | Regionen | 6 | Split-/Rechteckmasken, Prompt-Encoding und natives Conditioning |
@@ -64,7 +64,7 @@ Aus dem Ordner `ComfyUI/custom_nodes` installieren:
 git clone https://github.com/OnekoSL/Oneko_ComfyUI_Nodes.git
 ```
 
-Für genau diese Version beim Klonen `--branch v0.8.0` ergänzen.
+Für genau diese Version beim Klonen `--branch v0.9.0` ergänzen.
 
 Die Abhängigkeiten mit **derselben Python-Umgebung wie ComfyUI** installieren, sofern sie dort fehlen:
 

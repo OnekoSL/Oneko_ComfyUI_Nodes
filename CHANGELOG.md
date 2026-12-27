@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 — 2026-12-27
+
+Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu. Die bisherigen Anschlüsse aller 52 Nodes bleiben erhalten.
+
+- **[Zentrale Modelldatenbank](examples/README.md#zentrale-modelldatenbank)** speichert eigene Samplerwerte pro Datei und frei benanntem Modelltyp. Die beiden Cycler und Auto Sampler Settings verwenden dieselben Einträge. Der Editor unterscheidet beim Modellwechsel die aktuelle Auswahl vom letzten Lauf.
+- **Diffusion Model + CLIP + VAE Cycler Loader** und **Checkpoint Cycler Loader** erhalten neun zusätzliche Ausgänge am Ende. Mit `sampler_mode = Automatisch` lassen sich eine oder zwei Phasen direkt vom Loader aus steuern. In vorhandenen Workflows bleibt die Automatik im Loader ausgeschaltet.
+- Der [Beispielworkflow mit Cycler](examples/oneko_cycler_sampling.json) zeigt die direkte Steuerung beider Phasen. Der [Workflow mit separater Node](examples/oneko_auto_sampler_settings.json) funktioniert weiterhin. Die Einstellungen bleiben lokal in `user/__oneko/model_database.json`.
+
 ## 0.8.0 — 2026-12-27
 
 Mit **Auto Sampler Settings** umfasst die Sammlung 52 Nodes. Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu.

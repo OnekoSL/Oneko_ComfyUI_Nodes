@@ -1,5 +1,54 @@
 # Beispiele
 
+## Zentrale Modelldatenbank
+
+Öffne [oneko_cycler_sampling.json](oneko_cycler_sampling.json) in einem eigenen Tab. Das Beispiel steuert zwei Sampler direkt aus dem **Diffusion Model + CLIP + VAE Cycler Loader**. Wähle im Loader ein installiertes Anima-Modell und den passenden Textencoder und die VAE. **JSON View** zeigt die gewählten Werte. Für den **Checkpoint Cycler Loader** gelten dieselben zusätzlichen Anschlüsse.
+
+1. Stelle `sampler_mode` auf **Automatisch** und `sampler_profile` auf **Oneko (2 Phasen)**. Für einen einzelnen KSampler wähle **Core (1 Phase)**. Die [Anschlusstabelle](#auto-sampler-settings) gilt auch für die gleichnamigen Ausgänge am Loader.
+2. Klicke auf **Modelldatenbank öffnen …**. Bei aktiviertem Modellwechsel kann im Loader bereits die nächste Datei stehen. Mit **Zuletzt berechnete Datei wählen** bearbeitest du die Datei des letzten Laufs.
+3. Wähle **Eine Modelldatei** und kontrolliere Ordner und Dateiname. Trage nur die gewünschten Abweichungen ein und klicke auf **Speichern**. Mit **Eintrag löschen** entfernst du die Vorgabe für alle Workflows. Die Modelldatei bleibt erhalten.
+4. Die separate Node **Auto Sampler Settings** verwendet dieselben Einträge. Wenn du sie verwendest, kann `sampler_mode` im Loader auf **Aus** bleiben. Ihr eigener Modus entscheidet über die Variante.
+
+**Beispiel für ein neues MOSS-Modell**
+
+Für einen neuen MOSS-Finetune reichen oft die automatisch erkannten Werte. Wenn du bei einer Datei 35 Steps und CFG 3,5 möchtest, speichere nur diese beiden Felder. Bei zwei Phasen liegt der Wechsel dann bei Schritt 21. Ein leerer Eintrag für den Shift übernimmt bei MOSS weiterhin 5.
+
+**Freie Modelltypen**
+
+Wähle unter **Gültig für** den Eintrag **Einen Modelltyp**. Gib einen eigenen Namen ein, zum Beispiel `Landschaft XL`, und speichere die gemeinsamen Werte. Weise denselben Typ anschließend den gewünschten Dateien zu. Wenn eine Architektur in ComfyUI bereits denselben Namen liefert, reicht die Typvorgabe allein.
+
+Das optionale Feld `model_type` in den erweiterten Node-Einstellungen überschreibt den erkannten oder gespeicherten Typ für den jeweiligen Workflow. Lass es bei einem gemischten Ordner leer. Die Typbezeichnung ist frei und steuert nur die Sampler-Vorgaben. ComfyUI muss die Modellarchitektur laden können. Textencoder, `clip_type` und VAE wählst du wie bisher.
+
+**Reihenfolge der Einstellungen**
+
+- Für die Variante gilt zuerst die manuelle Wahl **Standard** oder **Turbo**. Im Automatikmodus folgen die bisherigen `rules` der separaten Node, die Dateivorgabe der Datenbank, die Erkennung über Dateiname und Header, die Typvorgabe und schließlich die Annahme der Modellfamilie.
+- Für Steps, CFG, beide Sampler, Scheduler, Phasenwechsel und AuraFlow-Shift gilt pro Feld zuerst der Dateiwert, dann der Typwert und zuletzt das eingebaute Profil. Explizit als Standard oder Turbo gespeicherte Werte gelten nur für die passende Variante. Mit automatischer Variante gelten sie für beide.
+- `info` dokumentiert Architektur, verwendeten Typ, Datei, Variante, verwendete Datenbankeinträge und eventuelle Warnungen. Bei einem unlesbaren Eintrag läuft die Berechnung mit den eingebauten Werten weiter.
+
+**Speicherort und Dateiformat**
+
+Die lokale Datei liegt unter `ComfyUI/user/__oneko/model_database.json` beziehungsweise im konfigurierten ComfyUI-Benutzerverzeichnis. Der Editor arbeitet über die lokale ComfyUI-Verbindung. Beim Speichern wird die JSON-Datei atomar ersetzt. Eine zwischenzeitlich geänderte Datei muss im Editor neu geöffnet werden. Bildgenerierung und Modellwechsel schreiben keine Einträge. Änderungen werden beim nächsten Lauf berücksichtigt.
+
+Ein mögliches Beispiel mit einer gemeinsamen Vorgabe und einer abweichenden Schrittzahl pro Datei sieht so aus.
+
+```json
+{
+  "version": 1,
+  "model_types": {
+    "Landschaft XL": { "steps": 30, "cfg": 3.5, "scheduler": "simple", "shift": 5 }
+  },
+  "models": {
+    "diffusion_models/MOSS/MeinMix.safetensors": {
+      "model_type": "Landschaft XL",
+      "variant": "standard",
+      "steps": 35
+    }
+  }
+}
+```
+
+Der Editor speichert den Modellordner und den relativen Pfad. Damit können gleichnamige Dateien in verschiedenen Ordnern unterschiedliche Einstellungen erhalten. Bei manueller Pflege sind auch `sampler_name`, `sampler_name_2` und `switch_step` möglich.
+
 ## Auto Sampler Settings
 
 Öffne [oneko_auto_sampler_settings.json](oneko_auto_sampler_settings.json) als eigenen Workflow. Der Cycler steht auf `fixed`. Wähle im Loader ein installiertes Anima-Modell, den dazugehörigen Textencoder und die VAE. Das Beispiel verwendet `OldBook_01.safetensors`, `qwen_3_06b_base.safetensors` und `qwen_image_vae.safetensors`. Für MOSS oder Krea 2 auch Textencoder, CLIP-Typ und VAE an die Modellfamilie anpassen. Das Ergebnis erscheint in der Vorschau. **JSON View** zeigt die gewählten Werte und den Grund für die Auswahl.

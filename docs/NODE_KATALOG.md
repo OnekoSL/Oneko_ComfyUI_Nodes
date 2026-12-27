@@ -1,4 +1,4 @@
-# Node-Katalog: Oneko 0.8.0
+# Node-Katalog: Oneko 0.9.0
 
 Der aktuelle Quellstand enthält 52 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
@@ -67,8 +67,10 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 
 | Node-ID | Anzeigename | Ausgänge |
 |---|---|---|
-| `OnekoCheckpointCyclerLoader` | [Checkpoint Cycler Loader (Oneko)](../nodes/checkpoint_cycler_loader.py) | `MODEL, CLIP, VAE, STRING, STRING, STRING` |
-| `OnekoDiffusionClipVaeCyclerLoader` | [Diffusion Model + CLIP + VAE Cycler Loader (Oneko)](../nodes/diffusion_clip_vae_cycler_loader.py) | `MODEL, CLIP, VAE, STRING, STRING, STRING, STRING, STRING, STRING` |
+| `OnekoCheckpointCyclerLoader` | [Checkpoint Cycler Loader (Oneko)](../nodes/checkpoint_cycler_loader.py) | `MODEL, CLIP, VAE`, 3 × `STRING`, 9 Sampler-Ausgänge |
+| `OnekoDiffusionClipVaeCyclerLoader` | [Diffusion Model + CLIP + VAE Cycler Loader (Oneko)](../nodes/diffusion_clip_vae_cycler_loader.py) | `MODEL, CLIP, VAE`, 6 × `STRING`, 9 Sampler-Ausgänge |
+
+Beide Loader bieten am Ende dieselben neun Ausgänge wie **Auto Sampler Settings**. Mit `sampler_mode` einschalten. Das optionale Feld `model_type` nimmt freie Bezeichnungen an. Die [gemeinsame Modelldatenbank](../examples/README.md#zentrale-modelldatenbank) liefert Dateiwerte und Vorgaben pro Typ.
 
 Der Diffusion/CLIP/VAE-Cycler übernimmt die CLIP-Typauswahl aus dem installierten Core. Für MOSS `clip_type = moss_image` wählen; die bisherige Voreinstellung und Krea2-Behandlung bleiben erhalten. Die [MOSS-Grundpipeline](../examples/oneko_moss_oneko_pipeline.json) verbindet diesen Loader mit Oneko-Latent und Universal KSampler.
 

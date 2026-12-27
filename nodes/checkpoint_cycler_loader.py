@@ -3,6 +3,8 @@ import os
 import comfy.sd
 import folder_paths
 
+from .auto_sampler_settings import OnekoAutoSamplerSettings, SamplingLoader
+
 
 def _model_name(ckpt_name):
     normalized = ckpt_name.replace("\\", "/")
@@ -28,7 +30,7 @@ def _load_checkpoint(ckpt_name):
     return out[:3]
 
 
-class OnekoCheckpointCyclerLoader:
+class OnekoCheckpointCyclerLoader(SamplingLoader):
     @classmethod
     def INPUT_TYPES(cls):
         return {
@@ -41,13 +43,14 @@ class OnekoCheckpointCyclerLoader:
                     },
                 ),
             },
+            "optional": cls.sampling_inputs(),
         }
 
-    RETURN_TYPES = ("MODEL", "CLIP", "VAE", "STRING", "STRING", "STRING")
-    RETURN_NAMES = ("MODEL", "CLIP", "VAE", "modelname", "ckpt_name", "folder")
-    FUNCTION = "load_checkpoint"
+    RETURN_TYPES = ("MODEL", "CLIP", "VAE") + ("STRING",) * 3 + OnekoAutoSamplerSettings.RETURN_TYPES
+    RETURN_NAMES = ("MODEL", "CLIP", "VAE", "modelname", "ckpt_name", "folder") + OnekoAutoSamplerSettings.RETURN_NAMES
+    OUTPUT_TOOLTIPS = ("",) * 6 + OnekoAutoSamplerSettings.OUTPUT_TOOLTIPS
     CATEGORY = "Oneko/01 Loaders"
-    DESCRIPTION = "Loads a checkpoint and exposes model name metadata, with combo control-after-generate support."
+    DESCRIPTION = "Lädt einen Checkpoint mit Modellwechsel. sampler_mode aktiviert optional die Sampler-Ausgänge mit gemeinsamer Modelldatenbank."
 
     def load_checkpoint(self, ckpt_name):
         model, clip, vae = _load_checkpoint(ckpt_name)

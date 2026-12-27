@@ -1,5 +1,13 @@
 # Migration zu Oneko
 
+## Cycler mit optionaler Samplersteuerung
+
+Nach dem Update ComfyUI neu starten und den Browser-Tab neu laden. Alle bisherigen Loader-Ausgänge behalten ihre Position. Der erste neue Ausgang folgt beim Diffusion-Cycler auf die neun bisherigen und beim Checkpoint-Cycler auf die sechs bisherigen Ausgänge. Die neuen Eingabefelder folgen auf die alten Felder.
+
+Für bisherige Workflows kann `sampler_mode` auf `Aus` bleiben. Bei Verwendung der zusätzlichen Sampler-Ausgänge `Automatisch`, `Standard` oder `Turbo` auswählen. Im Modus `Aus` bleiben die ursprünglichen Ausgänge aktiv und `info` erklärt den Modus. Zweige, die einen abgeschalteten Samplerwert brauchen, werden übersprungen.
+
+**Auto Sampler Settings** behält alle bisherigen Anschlüsse. Die separate Node nutzt die [zentrale Modelldatenbank](../examples/README.md#zentrale-modelldatenbank) unabhängig vom Schalter des Loaders. Vorhandene Dateiregeln im Workflow haben bei der Auswahl der Variante Vorrang. Die Modelltypen und Einstellungen in der Datenbank bleiben lokal und gehören nicht zur exportierten Workflow-Datei.
+
 ## Krea 2 ab Version 0.7.0
 
 Bestehende Workflows mit `target_profile=krea2` im **Ollama Prompt Refiner** verwenden standardmäßig **Turbo**. Damit bleibt der Ausgang `negative` leer. Wenn dein Workflow ausdrückliche Ausschlüsse an ein RAW-Modell weitergibt, stelle `krea2_variant` auf **RAW**. Das geladene Bildmodell bleibt bei dieser Auswahl unverändert.

@@ -21,6 +21,11 @@ from Oneko_ComfyUI_Nodes.nodes.noise_sampler_core import sigmas_for_step_range
 Node = auto.OnekoAutoSamplerSettings
 
 
+@pytest.fixture(autouse=True)
+def factory_settings(tmp_path, monkeypatch):
+    monkeypatch.setattr(auto.database, "database_path", lambda: tmp_path / "empty_model_database.json")
+
+
 def model(arch="anima", path=None):
     config = SimpleNamespace(unet_config={"image_model": arch})
     factory = (None, (str(path), {})) if path is not None else None
