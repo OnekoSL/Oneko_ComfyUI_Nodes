@@ -3,12 +3,14 @@ import logging
 import re
 import urllib.error
 import urllib.request
+from functools import lru_cache
 
 from comfy_api.latest import io
 from comfy_execution.graph_utils import ExecutionBlocker
 from PIL import ImageColor
 
 from . import krea2_prompt as krea2
+from . import reference_scene as scene_text
 from .anima_details import clarify_boot_height, frame_full_body, full_body_tags, missing_details
 from .anima_tags import validate_anima_counts
 from .moss_caption import deduplicate_caption, refine_figure
@@ -32,6 +34,8 @@ from .ollama_prompt_refiner import (
     _validate_subject_counts,
 )
 from .ollama_vision_captioner import _image_tensor_to_pil, _image_to_base64_jpeg
+from .random_vocab_string_list import _load_words
+from .reference_scene import REGION_HINTS, target_clause as _target_clause
 
 
 DEFAULT_MODEL = "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P"
@@ -50,13 +54,14 @@ POSITIONS = {"Automatisch": None, "Links": "left", "Rechts": "right", "Oben": "t
 LEGACY_PEOPLE = {"Person links": "Links", "Person mittig": "Mitte", "Person rechts": "Rechts"}
 ROLE_GUIDANCE = {
     "Motiv": "The principal subject or object, its distinctive shape, appearance, materials and markings.",
-    "Hintergrund": "Only the environment behind the subject, its surfaces, depth and distant features. "
-                   "Exclude foreground objects and people.",
+    "Hintergrund": "Keep the setting from near ground to horizon, its distinctive objects, time and light. "
+                   "Exclude people and unrelated props. Preserve environmental features near the frame edges.",
     "Style": "Transfer the medium and distinctive rendering technique to the new scene. "
              "Exclude the source subjects, costumes, objects, lettering, composition and setting.",
     "Szene": "The overall situation, setting, staging, activity and spatial relationships. "
              "Adapt them to the people and action in the written scene.",
-    "Person": "Use this face and hair for one person. Combine with their assigned outfit and pose.",
+    "Person": "Transfer compatible facial features and hair to the written character. The requested identity, "
+              "age, species and appearance take priority. Keep the assigned outfit, pose and expression separate.",
     "Farbpalette": "Only the dominant and accent color names, tones and their relative proportions. "
                    "Exclude light direction, materials, object names and locations.",
     "Licht": "Only light direction, softness, color temperature, highlights and shadows.",
@@ -90,16 +95,29 @@ RESPONSE_FIELDS = {
                       "description": "Three or four specific, comma-separated rendering traits. No sentences."},
     },
     "portrait": {
-        "face": {"type": "string", "description": "Visible facial features, face shape, age group and any visible glasses."},
-        "hair": {"type": "string", "description": "Visible hair color, length, cut and texture."},
+        "face": {"type": "string", "maxLength": 160,
+                 "description": "Stable features, face shape, age group, ears and glasses."},
+        "hair": {"type": "string", "maxLength": 120, "description": "Scalp hair color, length, cut and texture."},
+        "facial_hair": {"type": "string", "maxLength": 60,
+                        "description": "Beard, moustache or stubble only, otherwise empty."},
+    },
+    "background": {
+        "time_of_day": {"type": "string", "enum": ["", "dawn", "morning", "noon", "afternoon", "daylight",
+                                                   "evening", "dusk", "night"]},
+        "landmark": {"type": "string", "maxLength": 80,
+                     "description": "Most distinctive environmental detail, including color or glow."},
+        "details": {"type": "string", "maxLength": 480, "description": "Setting, depth, light and atmosphere."},
     },
     "expression": {
+        "face_marks": {"type": "string", "enum": ["", "sweat", "tears", "sweat and tears"],
+                       "description": "Visible expressive droplets only. Check where each starts."},
         "eyes_and_brows": {"type": "string", "maxLength": 100,
                            "description": "Eyelid tension and eyebrow movement."},
         "mouth_and_cheeks": {"type": "string", "maxLength": 100,
                              "description": "Mouth corners, lips, jaw tension and cheek movement."},
-        "expression": {"type": "string", "maxLength": 64,
-                       "description": "Short description of the visible expression and its intensity."},
+        "expression": {"type": "string", "maxLength": 48,
+                       "description": "One specific English emotion or expression, as a noun."},
+        "intensity": {"type": "string", "enum": ["", "subtle", "clear", "intense"]},
     },
     "details": {
         "source_only": {"type": "string", "maxLength": 96, "description": "Brief labels for excluded elements."},
@@ -141,12 +159,6 @@ COLOR_ASSIGNMENT = re.compile(
 LIGHT_TERMS = frozenset("licht lichtführung lichtrichtung lichtstimmung beleuchtung light lighting illumination".split())
 PLACEMENTS = {"links": "left", "rechts": "right", "oben": "top", "unten": "bottom",
               "left": "left", "right": "right", "top": "top", "bottom": "bottom"}
-REGION_HINTS = {
-    "left": r"links\w*|linke[nmrs]?|left(?:most)?",
-    "right": r"rechts\w*|rechte[nmrs]?|right(?:most)?",
-    "top": r"oben\w*|obere[nmrs]?|oberhalb|oberrand|top|upper(?:most)?|above|overhead",
-    "bottom": r"unten\w*|untere[nmrs]?|unterhalb|unterrand|bottom|lower(?:most)?|below|beneath",
-}
 BASIC_COLORS = {name: ImageColor.getrgb(name) for name in
                 "black white gray silver red maroon brown orange yellow olive green lime teal cyan blue navy "
                 "indigo purple magenta pink".split()}
@@ -364,24 +376,43 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
         # Limit the model's output fields before the scene is composed.
         field = "portrait"
         observation = (
-            "Describe only the principal person's face and hair in short factual English phrases. "
-            "Mention glasses only if clearly visible over the eyes. Exclude attire, hats, uniforms, badges, text, "
-            "names, poses, activity, gaze and setting. Use empty strings for features that are not visible."
+            "Describe the main face in short English phrases, at most 12 words per field. Record stable "
+            "traits such as face shape, eye color, ears and visible glasses. For hair give only color, length, "
+            "cut and texture. Omit hair ornaments and head coverings. Put any beard, stubble or moustache "
+            "exclusively in facial_hair. Exclude expressions, gender labels, clothing, hats, text, names, "
+            "pose, gaze and setting. Use empty strings for features that are not visible."
+        )
+    elif role == "Hintergrund":
+        field = "background"
+        observation = (
+            "Read the whole environment in English. Scan the lower corners and edges as well as the distance. "
+            "In landmark name the most distinctive object or cluster of this setting in 2 to 6 words. "
+            "If it emits light, include the word glowing and the object name. Leave empty if none stands out. "
+            "Identify time_of_day from sky and lighting only when clear. Check for stars and moonlight "
+            "before choosing dusk. Light shafts alone do not imply daylight. In details give only short "
+            "phrases for terrain, atmosphere, colors and light sources, "
+            "at most 30 words total. Keep objects on both sides. " + focus
         )
     elif role == "Gesichtsausdruck":
         field = "expression"
         observation = (
-            "Read only the main face, including drawn faces. Describe the visible facial movements in short "
-            "natural English phrases and name the expression they show. Do not infer feelings from the scene or "
-            "body language. Leave unclear or obscured features empty. If no face is readable, return empty "
-            "strings for all fields. " + focus
+            "Read only the main face. Use short English phrases for eyes, brows and mouth. "
+            "For face_marks, beads on a temple or cheek away from the lid are sweat. A tear starts at the "
+            "lower eyelid. Leave empty when absent. In drawings these marks can be stylized. "
+            "Name the expression as a single noun. Distinguish fear (alert open eyes, lifted inner brows, "
+            "tense parted lips, sometimes sweat) from sadness (drooping eyelids, downturned lips) and "
+            "surprise (relaxed round mouth). Lowered brows and a tense jaw can show anger. "
+            "Consider other expressions equally. Rate visible intensity. Leave unclear fields empty, "
+            "all fields if no face is readable. " + focus
         )
     elif role == "Style":
         field = "style"
         observation = (
             "Extract a compact English style vocabulary for a different scene. "
-            "In medium give the specific visual genre and medium in 3 to 7 words. Look at proportions "
-            "and linework to distinguish stylized art from realism. Avoid vague labels like digital art. "
+            "In medium name the actual drawing, painting or photographic technique in 3 to 7 words. "
+            "Judge stylization from contours, facial proportions, eyes and shading. Distinguish anime or "
+            "comic linework from realistic painting. Costumes, architecture and historical period do not "
+            "determine the art style. Avoid vague labels like digital art. "
             "In rendering list 3 or 4 short visual phrases, at most 6 words each, separated by commas. "
             "For drawings examine line weight, shadow edges, color transitions and highlights. "
             "For photos examine focus, contrast, tonal response and grain. No names or explanations. " + focus
@@ -450,6 +481,15 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
     return note
 
 
+def _omit_source_beard(instruction, placement):
+    scene = _target_clause(instruction, placement)
+    if re.search(r"\b(?:glatt\s*rasiert\w*|bartlos\w*|ohne (?:einen )?\w*bart|clean[- ]shaven|beardless)\b", scene):
+        return True
+    requested = re.search(r"\b(?:\w*bart|beard\w*|mou?stache\w*|stubble|goatee|facial hair)\b", scene)
+    return (not requested and bool(re.search(r"\b(?:frau(?:en)?|elfe|wom[ae]n|weiblich\w*|female)\b", scene))
+            and not re.search(r"\b(?:mann|männer|m[ae]n|männlich\w*|male)\b", scene))
+
+
 def _observe_scene(frames, instruction, url, model, options, *, krea_scene=False, skipped=None):
     # Read all destinations first. A shared pose can be wired before the portraits.
     positions = {pos for _, role, _, pos in frames if pos and role in PORTRAIT_ROLES}
@@ -460,6 +500,8 @@ def _observe_scene(frames, instruction, url, model, options, *, krea_scene=False
         shared = role == "Pose" and not placement and len(destinations) > 1
         note = _observe_reference(label, role, frame, instruction, url, model, options, placement,
                                   pose_positions=destinations if shared else (), krea_scene=krea_scene)
+        if role in PORTRAIT_ROLES and isinstance(note["details"], dict) and _omit_source_beard(instruction, placement):
+            note["details"].pop("facial_hair", None)
         if role == "Gesichtsausdruck" and not note["details"]:
             if skipped is not None:
                 skipped.append(f"Bild {label.removeprefix('image_')} übersprungen – keine Mimik erkennbar")
@@ -533,10 +575,123 @@ def _note_requirements(instruction, notes, fill_mode):
     return tuple(key for key in REFINER_KEYS if key in assigned), empty
 
 
+@lru_cache(maxsize=2)
+def _vocab_suffix(name):
+    try:
+        phrases = _load_words(f"resources/{name}.csv")
+    except (OSError, RuntimeError) as error:
+        logging.warning("Ollama Reference Prompt: %s", error)
+        return re.compile(r"(?!)")
+    return re.compile(r"(?<!\S)(?:" + "|".join(map(re.escape, sorted(phrases, key=len, reverse=True))) + r")\Z", re.I)
+
+
+def _separate_rendering(instruction, global_style):
+    """Split the trailing style + quality chain, preserving prose and quoted lettering."""
+    scene = instruction.rstrip()
+    quality = []
+    while match := _vocab_suffix("quality_tags").search(scene):
+        quality.append(match.group())
+        scene = scene[:match.start()].rstrip()
+    styles = []
+    while match := _vocab_suffix("visual_art_styles").search(scene):
+        prefix = scene[:match.start()].rstrip()
+        # A standalone tag or a vocabulary chain is distinct from a technique named in prose.
+        if not quality and prefix and prefix[-1] not in ".,;:":
+            break
+        if re.search(r"\b(?:as|in|like|of|als|wie|im Stil von|a|an|the|kein\w*|no|without|ohne)$", prefix, re.I):
+            break
+        styles.append(match.group())
+        scene = prefix
+    if not styles or not scene:
+        return instruction, []
+    cues = quality if global_style else quality + styles
+    return scene, list(reversed(cues))
+
+
+def _reference_phrases(instruction, notes):
+    """Short visual facts to keep in each output, unless the scene requests an override."""
+    for note in notes:
+        detail = note["details"]
+        if not isinstance(detail, dict):
+            continue
+        role, pos = note["role"], note.get("placement")
+        if role == "Gesichtsausdruck" and detail.get("intensity") and detail.get("expression"):
+            scene = _target_clause(instruction, pos)
+            if not scene_text.has_expression(scene):
+                yield pos, (detail["intensity"] + " " + detail["expression"]).lower()
+        elif role == "Hintergrund":
+            scene = _target_clause(instruction, None)
+            if (detail.get("time_of_day") and not scene_text.has_time(scene)
+                    and not any(n["role"] == "Licht" for n in notes)):
+                yield pos, detail["time_of_day"]
+            if detail.get("landmark") and not re.search(r"\b(?:no|without|omit|ohne|kein\w*)\b", scene):
+                yield pos, detail["landmark"]
+
+
+def _contains_phrase(text, phrase):
+    # Allow short insertions and different prepositions, e.g.
+    # "glowing fungi in the path" -> "glowing fungi dotting the path".
+    words = re.findall(r"\w+", phrase.casefold())
+    keys = [w for w in words if w not in {"a", "an", "the", "of", "on", "in", "at", "by"}]
+    if not keys:
+        return True
+    for sentence in re.split(r"[.!?\n]", text.casefold()):
+        tokens = re.findall(r"\w+", sentence)
+        for start, token in enumerate(tokens):
+            if token != keys[0]:
+                continue
+            cursor = start + 1
+            for key in keys[1:]:
+                try:
+                    cursor = tokens.index(key, cursor, cursor + 4) + 1
+                except ValueError:
+                    break
+            else:
+                return True
+    return False
+
+
+def _missing_phrases(result, phrases):
+    if not phrases or not result:
+        return []
+    fields = result if isinstance(result, dict) else {"prompt": result}
+    missing = []
+    prompt = fields.get("prompt", "")
+    sections = scene_text.caption_sections(prompt)
+    for item in phrases:
+        written = isinstance(item, scene_text.Cue)
+        pos, phrase = (item.position, item.phrase) if written else item
+        checks = []
+        if prompt:
+            checks.append(("prompt", sections.get(pos, prompt)))
+        if "word_salad" in fields:
+            key = pos if pos in SPATIAL_INPUT_KEYS else "word_salad"
+            # Unplaced written details may be in any of the six complementary notes.
+            if written and not pos:
+                checks.append(("notes", "\n".join(fields[k] for k in REFINER_KEYS)))
+            else:
+                checks.append((key, fields[key]))
+        for key, text in checks:
+            present = item.present(text) if written else _contains_phrase(text, phrase)
+            if not present:
+                label = f"{key} ({pos})" if pos and pos != key else key
+                missing.append(f'{label} "{phrase}"')
+    return missing
+
+
 def _scene_message(instruction, notes, target_profile, guidance, output_mode="Prompt", fill_mode="Nur Vorgaben",
-                   detail_level=DEFAULT_DETAIL):
+                   detail_level=DEFAULT_DETAIL, *, phrases=(), cues=()):
     parts = []
     styles = [n for n in notes if n["role"] == "Style"]
+    global_styles = [n["details"] for n in styles if not n.get("placement")]
+    if styles:
+        instruction, rendering = _separate_rendering(instruction, bool(global_styles))
+        parts.append(
+            "Art techniques describe how the image looks. Never turn a technique into a character action, "
+            "tool, prop, liquid or event. Only show activities requested by the scene."
+        )
+        if rendering:
+            parts.append("Rendering cues only, subordinate to the references: " + ", ".join(rendering))
     if target_profile in ("moss_image", "anima", "krea2"):
         parts.append("Compose one continuous frame. Keep the requested subject count and positions. "
                      "Merge details of the same subject across references and regions. Do not duplicate "
@@ -594,12 +749,24 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
         ))
         if any(n["role"] == "Farbpalette" for n in notes):
             parts.append("Replace palette references with actual colors. Name each color together with its subject and position.")
-        if any(n["role"] == "Gesichtsausdruck" for n in notes):
+        if any(n["role"] in ("person", "Gesicht") for n in notes):
+            parts.append(
+                "Start from each written character. Retain the requested species, age, gender, distinctive "
+                "features and hair even if a portrait differs. Use only compatible stable traits from that "
+                "portrait. A source portrait's smile, frown or gender must never replace a destination choice."
+            )
+        if any(n["role"] == "Hintergrund" for n in notes):
+            parts.append(
+                "Include the background's time_of_day and landmark verbatim in the setting, even in a short "
+                "description. Preserve any glow, color and near-ground features. Keep lighting consistent with "
+                "that time unless the written scene or a lighting reference overrides it."
+            )
+        if any(n["role"] == "Gesichtsausdruck" and n["details"] for n in notes):
             parts.append(
                 "Gesichtsausdruck controls only the intended figure's expression. Use it instead of any incidental "
                 "expression in portraits or poses, unless the written scene explicitly requests a different one. "
-                "Describe it naturally with an expressive verb and one or two visible cues in that figure's "
-                "own description. Do not copy raw observations word for word. "
+                "Include the exact intensity and expression together in that figure's own description, followed "
+                "by one or two visible cues. Do not weaken the emotion, substitute another one or invent tears. "
                 "Keep identity, hair, gaze and pose from their own sources. Never add a person or apply one "
                 "expression to everyone. Without a fixed position, follow the scene or use the main subject."
             )
@@ -608,15 +775,17 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
         parts.append(
             f"The following scene is authoritative, even if written as fragments. {priority} the requested "
             "subjects, what each is doing and how they interact. Preserve the count, who does what to whom, "
-            "location, time, colors, exclusions and exact quoted text. If an observation conflicts, use the "
-            "written scene for appearance, clothes and action. Fixed destination positions always take precedence."
+            "location, time, colors, exclusions and exact quoted text. Keep later sentences with the same "
+            "character. Include held objects with their size, color, grip and position. Preserve stance, "
+            "the target of each gesture and the requested framing before incidental reference details. "
+            "If an observation conflicts, use the written scene for appearance, expression, clothes and action. "
+            "Fixed destination positions always take precedence."
             "\nRequested scene:\n" + instruction
         )
     else:
         parts.append("Compose one coherent scene from the assigned reference features and placements.")
     if any(n.get("placement") for n in styles):
         parts.append("Apply each positioned Style only to its assigned region. Keep its rendering local.")
-    global_styles = [n["details"] for n in styles if not n.get("placement")]
     if global_styles:
         parts.append(
             "Use this rendering across the whole frame. Discard conflicting style keywords, even those "
@@ -637,6 +806,15 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
     placements = _placement_instructions(notes)
     if placements:
         parts.append(placements)
+    if phrases:
+        parts.append("Integrate these exact phrases in the description, without labels or a trailing list. "
+                     "Use each in the prompt and/or its assigned note unless overridden by the written scene.\n" +
+                     "\n".join(f"Use {phrase} for the {pos or 'whole scene'}." for pos, phrase in phrases))
+    if cues:
+        parts.append("The following written details have priority over reference observations. "
+                     "Integrate them naturally in each active output, without copying instructions or labels.\n" +
+                     "\n".join(f"Keep {cue.phrase}" + (f" for the {cue.position} figure." if cue.position else ".")
+                               for cue in cues))
     return {"role": "user", "content": "\n\n".join(parts)}
 
 
@@ -706,6 +884,23 @@ def _read_poses(result, positions):
     return poses, assignments
 
 
+def _visible_expression(features):
+    """Keep ambiguous reactions tied to the combination of visible facial cues."""
+    emotion = features.get("expression", "").casefold()
+    if not emotion:
+        features.pop("intensity", None)
+        if not (features.get("eyes_and_brows") or features.get("mouth_and_cheeks")):
+            return {}
+    if emotion in {"sadness", "worry", "concern", "distress"} and features.get("face_marks") == "sweat":
+        eyes = features.get("eyes_and_brows", "").casefold()
+        mouth = features.get("mouth_and_cheeks", "").casefold()
+        if (re.search(r"\b(?:wide\w*|open)\b", eyes) and re.search(r"\b(?:raised|lifted|arched)\b", eyes)
+                and re.search(r"\b(?:parted|open|trembling)\b", mouth)
+                and not re.search(r"\b(?:closed|droop\w*|downcast|narrow\w*)\b", eyes)):
+            features["expression"] = "fear"
+    return features
+
+
 def _read_response(answer, field, nonempty, pose_positions=()):
     if answer.get("done_reason") == "length":
         if field == "both":
@@ -730,16 +925,27 @@ def _read_response(answer, field, nonempty, pose_positions=()):
                 raise ValueError(f"{key} darf nicht leer sein")
             result[key] = value
         return result["prompt"] if field == "prompt" else result
-    if field in ("portrait", "style", "expression"):
+    if field in ("portrait", "style", "expression", "background"):
         features = {}
-        for key in RESPONSE_FIELDS[field]:
-            value = result[key]
+        for key, spec in RESPONSE_FIELDS[field].items():
+            # Compatible servers may still use the basic face/hair and expression fields.
+            optional = key in {"facial_hair", "intensity", "face_marks", "landmark", "time_of_day"}
+            value = result.get(key, "") if optional else result[key]
             if not isinstance(value, str):
                 raise ValueError(f"invalid {field} field {key}")
-            if field == "expression" and value.strip().casefold() in {"none", "n/a", "unknown", "not visible", "unclear"}:
+            value = value.strip()
+            if value.casefold() in {"none", "n/a", "unknown", "not visible", "unclear", "null"}:
                 continue
-            if value.strip():
-                features[key] = value.strip()
+            if "enum" in spec:
+                value = value.casefold()
+                if value not in spec["enum"]:
+                    continue
+            if value:
+                features[key] = value
+        if field == "expression":
+            return _visible_expression(features)
+        if field == "background" and not features:
+            raise ValueError("Keine Umgebungsmerkmale erkannt")
         if field == "style" and not features:
             raise ValueError("Keine Stilmerkmale erkannt")
         return features
@@ -787,6 +993,9 @@ def _finish_scene(result, target_profile, instruction, one_sentence, *, constrai
                   skipped=None):
     """Validate each active output after trimming, while a synthesis retry is still possible."""
     fields = result if isinstance(result, dict) else {"prompt": result}
+    for key, text in fields.items():
+        if text:
+            fields[key] = scene_text.clean_translation(text, instruction)
     if "prompt" in fields:
         prompt = fields["prompt"]
         heading = PROFILE_STYLE[target_profile].partition(":")[0] + ":"
@@ -1057,6 +1266,7 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
 
         fixed_people = len({pos for _, role, _, pos in frames if role == "Person" and pos})
         skipped = []
+        cues = tuple(dict.fromkeys(scene_text.written_cues(instruction)))
 
         def compose(mode, notes, refiner_inputs=None):
             field = {"Prompt": "prompt", "Präprompt": "preprompt", "Beides": "both"}[mode]
@@ -1074,7 +1284,9 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                 system += " Write the other fields as inputs to a prompt refiner, all describing one continuous scene."
             if mode != "Präprompt" and max_chars:
                 system += " Keep the action, subjects and positions in the compact output."
-            request = _scene_message(instruction, notes, target_profile, guidance, mode, fill_mode, detail_level)
+            phrases = list(_reference_phrases(instruction, notes)) if not (requested_length or max_chars) else []
+            request = _scene_message(instruction, notes, target_profile, guidance, mode, fill_mode, detail_level,
+                                     phrases=phrases, cues=cues)
             if refiner_inputs:
                 request["content"] += ("\n\nMatch the composition of these scene notes in the finished prompt:\n"
                                        + json.dumps(refiner_inputs, ensure_ascii=False))
@@ -1083,26 +1295,58 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                 nonempty, empty = _note_requirements(instruction, notes, fill_mode)
             compact_notes = (mode != "Prompt" and detail_level == "Kompakt" and not requested_length
                              and not MOSS_QUOTED_PATTERN.search(instruction))
+            draft = None
+            missing = []
+            score = None
 
             def finish(value, *, retry):
+                nonlocal draft, missing, score
                 if compact_notes and target_profile == "moss_image":
                     _finish_compact_moss_notes(value, max_chars)
                 result = _finish_scene(value, target_profile, instruction, one_sentence,
                                        constrained=bool(requested_length or max_chars), fixed_people=fixed_people,
-                                       skipped=skipped if retry else None)
+                                       skipped=skipped if retry and draft is None else None)
                 if (target_profile == "krea2" and len(notes) == 1 and notes[0]["role"] in ("Motiv", "Szene")
                         and not notes[0].get("placement") and not instruction):
                     if isinstance(result, str) or "prompt" in result:
                         krea2.validate(result if isinstance(result, str) else result["prompt"], notes[0]["details"])
                     if isinstance(result, dict) and "word_salad" in result:
                         krea2.validate("\n".join(result[key] for key in REFINER_KEYS), notes[0]["details"])
+                # This check is advisory. Spend at most the existing text retry and retain
+                # the validated draft if the correction fails or loses more information.
+                requested = [] if requested_length or max_chars else _missing_phrases(result, cues)
+                gaps = _missing_phrases(result, phrases)
+                # Never trade a written requirement for several more reference details.
+                current = (len(requested), len(gaps))
+                if draft is not None and current >= score:
+                    return draft
+                score = current
+                missing = requested + gaps
+                if missing and not retry:
+                    draft = result
+                    raise ValueError("Restore the missing visual phrases in their assigned fields without "
+                                     "changing the scene: " + ", ".join(missing))
                 return result
 
-            result = _chat_text(ollama_url, ollama_model, request, field,
-                                {**options, "num_predict": 1400 if field == "prompt" else 2600},
-                                system=system, max_chars=max_chars if mode != "Präprompt" else None,
-                                nonempty=nonempty, empty=empty, compact_notes=compact_notes,
-                                postprocess=finish)
+            try:
+                result = _chat_text(ollama_url, ollama_model, request, field,
+                                    {**options, "num_predict": 1400 if field == "prompt" else 2600},
+                                    system=system, max_chars=max_chars if mode != "Präprompt" else None,
+                                    nonempty=nonempty, empty=empty, compact_notes=compact_notes,
+                                    postprocess=finish)
+            except RuntimeError:
+                if draft is None:
+                    raise
+                result = draft
+            if missing and cues and result and target_profile in ("anima", "moss_image", "krea2") and not (
+                    requested_length or max_chars or detail_level == "Kompakt"):
+                fields = result if isinstance(result, dict) else {"prompt": result}
+                scene_text.restore_omissions(fields, instruction, cues)
+                result = fields["prompt"] if isinstance(result, str) else fields
+                missing = _missing_phrases(result, cues) + _missing_phrases(result, phrases)
+            if missing:
+                more = f" (+{len(missing) - 1})" if len(missing) > 1 else ""
+                skipped.append("Wortlaut prüfen – " + missing[0] + more)
             if field == "prompt":
                 return {} if result is None else {"prompt": result}
             return result
@@ -1110,6 +1354,7 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
         try:
             notes = _observe_scene(frames, instruction, ollama_url, ollama_model, options,
                                    krea_scene=target_profile == "krea2", skipped=skipped)
+            notes = list(scene_text.prioritize_text(instruction, notes))
             try:
                 values = compose(output_mode, notes) if instruction or notes else {}
             except _CombinedResponseTruncated:

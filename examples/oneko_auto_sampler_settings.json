@@ -1,0 +1,1145 @@
+{
+  "id": "5638f0fc-46a7-42cd-bac0-8d66bc87ca61",
+  "revision": 0,
+  "last_node_id": 15,
+  "last_link_id": 30,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "OnekoDiffusionClipVaeCyclerLoader",
+      "pos": [
+        30,
+        290
+      ],
+      "size": [
+        430,
+        440
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            3,
+            5
+          ]
+        },
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 1,
+          "links": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 2,
+          "links": [
+            28
+          ]
+        },
+        {
+          "name": "modelname",
+          "type": "STRING",
+          "slot_index": 3,
+          "links": []
+        },
+        {
+          "name": "filename_modelname",
+          "type": "STRING",
+          "slot_index": 4,
+          "links": []
+        },
+        {
+          "name": "unet_name",
+          "type": "STRING",
+          "slot_index": 5,
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "clip_name",
+          "type": "STRING",
+          "slot_index": 6,
+          "links": []
+        },
+        {
+          "name": "vae_name",
+          "type": "STRING",
+          "slot_index": 7,
+          "links": []
+        },
+        {
+          "name": "folder",
+          "type": "STRING",
+          "slot_index": 8,
+          "links": []
+        }
+      ],
+      "title": "Anima | Modell, Textencoder und VAE",
+      "properties": {
+        "Node name for S&R": "OnekoDiffusionClipVaeCyclerLoader"
+      },
+      "widgets_values": [
+        "ANIMA\\OldBook_01.safetensors",
+        "fixed",
+        "ANIMA",
+        "qwen_3_06b_base.safetensors",
+        "qwen-image\\qwen_image_vae.safetensors",
+        "default",
+        "stable_diffusion",
+        "default"
+      ],
+      "showAdvanced": true,
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 2,
+      "type": "CLIPTextEncode",
+      "pos": [
+        550,
+        55
+      ],
+      "size": [
+        375,
+        155
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            8
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        "scenery, forest path, cabin, morning light, watercolor (medium), a small wooden cabin beside a winding woodland path, sunlight filtering through tall pine trees"
+      ],
+      "title": "Szene",
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 3,
+      "type": "CLIPTextEncode",
+      "pos": [
+        550,
+        275
+      ],
+      "size": [
+        375,
+        105
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            9
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        "blurry, low quality, text, watermark"
+      ],
+      "title": "Negativ"
+    },
+    {
+      "id": 4,
+      "type": "OnekoEmptyLatentAspectRatio",
+      "pos": [
+        30,
+        830
+      ],
+      "size": [
+        430,
+        330
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            19
+          ]
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "slot_index": 2,
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoEmptyLatentAspectRatio"
+      },
+      "widgets_values": [
+        "4:3 (Standard)",
+        1.0,
+        1024,
+        1024,
+        false,
+        1.0,
+        "auto",
+        1
+      ]
+    },
+    {
+      "id": 5,
+      "type": "OnekoAutoSamplerSettings",
+      "pos": [
+        550,
+        480
+      ],
+      "size": [
+        375,
+        375
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 3
+        },
+        {
+          "name": "model_name",
+          "type": "STRING",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "sampler_name",
+          "type": "COMBO",
+          "slot_index": 0,
+          "links": [
+            14
+          ]
+        },
+        {
+          "name": "sampler_name_2",
+          "type": "COMBO",
+          "slot_index": 1,
+          "links": [
+            15
+          ]
+        },
+        {
+          "name": "scheduler",
+          "type": "COMBO",
+          "slot_index": 2,
+          "links": [
+            12
+          ]
+        },
+        {
+          "name": "steps",
+          "type": "INT",
+          "slot_index": 3,
+          "links": [
+            13
+          ]
+        },
+        {
+          "name": "cfg",
+          "type": "FLOAT",
+          "slot_index": 4,
+          "links": [
+            10
+          ]
+        },
+        {
+          "name": "switch_step",
+          "type": "INT",
+          "slot_index": 5,
+          "links": [
+            20,
+            26
+          ]
+        },
+        {
+          "name": "shift_auraflow",
+          "type": "FLOAT",
+          "slot_index": 6,
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "is_turbo",
+          "type": "BOOLEAN",
+          "slot_index": 7,
+          "links": []
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "slot_index": 8,
+          "links": [
+            30
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoAutoSamplerSettings"
+      },
+      "widgets_values": [
+        "Automatisch",
+        "Oneko (2 Phasen)",
+        ""
+      ],
+      "showAdvanced": true,
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 6,
+      "type": "ModelSamplingAuraFlow",
+      "pos": [
+        1040,
+        270
+      ],
+      "size": [
+        300,
+        120
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 5
+        },
+        {
+          "name": "shift",
+          "type": "FLOAT",
+          "link": 6,
+          "widget": {
+            "name": "shift"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            7,
+            11
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ModelSamplingAuraFlow"
+      },
+      "widgets_values": [
+        3.0,
+        "flow"
+      ],
+      "showAdvanced": true
+    },
+    {
+      "id": 7,
+      "type": "CFGGuider",
+      "pos": [
+        1460,
+        140
+      ],
+      "size": [
+        310,
+        140
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 7
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 8
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 9
+        },
+        {
+          "name": "cfg",
+          "type": "FLOAT",
+          "link": 10,
+          "widget": {
+            "name": "cfg"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "slot_index": 0,
+          "links": [
+            16,
+            21
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "BasicScheduler",
+      "pos": [
+        1460,
+        365
+      ],
+      "size": [
+        310,
+        150
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 11
+        },
+        {
+          "name": "scheduler",
+          "type": "COMBO",
+          "link": 12,
+          "widget": {
+            "name": "scheduler"
+          }
+        },
+        {
+          "name": "steps",
+          "type": "INT",
+          "link": 13,
+          "widget": {
+            "name": "steps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "slot_index": 0,
+          "links": [
+            18,
+            23
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "BasicScheduler"
+      },
+      "widgets_values": [
+        "simple",
+        10,
+        1.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "KSamplerSelect",
+      "pos": [
+        1040,
+        495
+      ],
+      "size": [
+        300,
+        85
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "sampler_name",
+          "type": "COMBO",
+          "link": 14,
+          "widget": {
+            "name": "sampler_name"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "slot_index": 0,
+          "links": [
+            17
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSamplerSelect"
+      },
+      "widgets_values": [
+        "euler"
+      ],
+      "title": "Sampler 1"
+    },
+    {
+      "id": 10,
+      "type": "KSamplerSelect",
+      "pos": [
+        1040,
+        675
+      ],
+      "size": [
+        300,
+        85
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "sampler_name",
+          "type": "COMBO",
+          "link": 15,
+          "widget": {
+            "name": "sampler_name"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "slot_index": 0,
+          "links": [
+            22
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSamplerSelect"
+      },
+      "widgets_values": [
+        "euler"
+      ],
+      "title": "Sampler 2"
+    },
+    {
+      "id": 11,
+      "type": "OnekoUniversalNoiseSamplerAdvanced",
+      "pos": [
+        1875,
+        290
+      ],
+      "size": [
+        380,
+        550
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 16
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 17
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 18
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 19
+        },
+        {
+          "name": "end_at_step",
+          "type": "INT",
+          "link": 20,
+          "widget": {
+            "name": "end_at_step"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            24
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "seed",
+          "type": "INT",
+          "slot_index": 2,
+          "links": [
+            25
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoUniversalNoiseSamplerAdvanced"
+      },
+      "widgets_values": [
+        true,
+        827413,
+        "fixed",
+        "auto",
+        "gaussian",
+        1.0,
+        0.35,
+        0,
+        6,
+        "enable",
+        "default",
+        1.0,
+        0.0,
+        0.65
+      ],
+      "title": "Phase 1 | Bis zum Wechsel",
+      "showAdvanced": true,
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 12,
+      "type": "OnekoUniversalNoiseSamplerAdvanced",
+      "pos": [
+        2350,
+        290
+      ],
+      "size": [
+        380,
+        550
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 21
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 22
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 23
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 24
+        },
+        {
+          "name": "noise_seed",
+          "type": "INT",
+          "link": 25,
+          "widget": {
+            "name": "noise_seed"
+          }
+        },
+        {
+          "name": "start_at_step",
+          "type": "INT",
+          "link": 26,
+          "widget": {
+            "name": "start_at_step"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            27
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "slot_index": 1,
+          "links": []
+        },
+        {
+          "name": "seed",
+          "type": "INT",
+          "slot_index": 2,
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoUniversalNoiseSamplerAdvanced"
+      },
+      "widgets_values": [
+        false,
+        827413,
+        "fixed",
+        "auto",
+        "gaussian",
+        1.0,
+        0.35,
+        6,
+        10000,
+        "disable",
+        "default",
+        1.0,
+        0.0,
+        0.65
+      ],
+      "title": "Phase 2 | Ab dem Wechsel",
+      "showAdvanced": true,
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 13,
+      "type": "VAEDecode",
+      "pos": [
+        2825,
+        290
+      ],
+      "size": [
+        260,
+        90
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 27
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 28
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            29
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 14,
+      "type": "PreviewImage",
+      "pos": [
+        2825,
+        480
+      ],
+      "size": [
+        530,
+        465
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 29
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 15,
+      "type": "OnekoJSONView",
+      "pos": [
+        550,
+        945
+      ],
+      "size": [
+        500,
+        425
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 30
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoJSONView"
+      },
+      "widgets_values": [],
+      "title": "Erkennung und verwendete Werte",
+      "color": "#233",
+      "bgcolor": "#355"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      1,
+      2,
+      0,
+      "CLIP"
+    ],
+    [
+      2,
+      1,
+      1,
+      3,
+      0,
+      "CLIP"
+    ],
+    [
+      3,
+      1,
+      0,
+      5,
+      0,
+      "MODEL"
+    ],
+    [
+      4,
+      1,
+      5,
+      5,
+      1,
+      "STRING"
+    ],
+    [
+      5,
+      1,
+      0,
+      6,
+      0,
+      "MODEL"
+    ],
+    [
+      6,
+      5,
+      6,
+      6,
+      1,
+      "FLOAT"
+    ],
+    [
+      7,
+      6,
+      0,
+      7,
+      0,
+      "MODEL"
+    ],
+    [
+      8,
+      2,
+      0,
+      7,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      9,
+      3,
+      0,
+      7,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      10,
+      5,
+      4,
+      7,
+      3,
+      "FLOAT"
+    ],
+    [
+      11,
+      6,
+      0,
+      8,
+      0,
+      "MODEL"
+    ],
+    [
+      12,
+      5,
+      2,
+      8,
+      1,
+      "COMBO"
+    ],
+    [
+      13,
+      5,
+      3,
+      8,
+      2,
+      "INT"
+    ],
+    [
+      14,
+      5,
+      0,
+      9,
+      0,
+      "COMBO"
+    ],
+    [
+      15,
+      5,
+      1,
+      10,
+      0,
+      "COMBO"
+    ],
+    [
+      16,
+      7,
+      0,
+      11,
+      0,
+      "GUIDER"
+    ],
+    [
+      17,
+      9,
+      0,
+      11,
+      1,
+      "SAMPLER"
+    ],
+    [
+      18,
+      8,
+      0,
+      11,
+      2,
+      "SIGMAS"
+    ],
+    [
+      19,
+      4,
+      0,
+      11,
+      3,
+      "LATENT"
+    ],
+    [
+      20,
+      5,
+      5,
+      11,
+      4,
+      "INT"
+    ],
+    [
+      21,
+      7,
+      0,
+      12,
+      0,
+      "GUIDER"
+    ],
+    [
+      22,
+      10,
+      0,
+      12,
+      1,
+      "SAMPLER"
+    ],
+    [
+      23,
+      8,
+      0,
+      12,
+      2,
+      "SIGMAS"
+    ],
+    [
+      24,
+      11,
+      0,
+      12,
+      3,
+      "LATENT"
+    ],
+    [
+      25,
+      11,
+      2,
+      12,
+      4,
+      "INT"
+    ],
+    [
+      26,
+      5,
+      5,
+      12,
+      5,
+      "INT"
+    ],
+    [
+      27,
+      12,
+      0,
+      13,
+      0,
+      "LATENT"
+    ],
+    [
+      28,
+      1,
+      2,
+      13,
+      1,
+      "VAE"
+    ],
+    [
+      29,
+      13,
+      0,
+      14,
+      0,
+      "IMAGE"
+    ],
+    [
+      30,
+      5,
+      8,
+      15,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.47,
+      "offset": [
+        55,
+        55
+      ]
+    }
+  },
+  "version": 0.4
+}

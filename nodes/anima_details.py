@@ -23,6 +23,12 @@ _ALIASES = {
 }
 _EXCLUSION = re.compile(r"\b(?:no|not|without|avoid|exclude|kein\w*|nicht|ohne)\b[^.,;!?\n]*")
 _GERMAN = re.compile(r"\b(?:ein(?:e[nrms]?)?|die|der|das|frau|mann|trägt|mit|auf|und)\b")
+# German "mitten im Wald" is a location. Keep English "a mitten in the snow"
+# and explicit clothing tags, including in otherwise German prompts.
+_GERMAN_MITTEN = re.compile(
+    r"\bmitten(?=\s+(?:im|ins|am|ans|auf|aufs|aus|durch|zwischen|unter|über|vor|hinter|neben|"
+    r"in\s+(?:ein(?:e[nrms]?)?|de[mnr]|die|das|meinem|meiner|seinem|seiner|ihrem|ihrer))\b)"
+)
 _GERMAN_TERMS = {
     "stiefel": "boot", "stiefeln": "boot", "handschuhe": "glove", "handschuhen": "glove",
     "mantel": "coat", "kleid": "dress", "leder": "leather", "seide": "silk",
@@ -49,6 +55,7 @@ _CROP_TAGS = frozenset({
 
 def _mentioned(text):
     visible = _EXCLUSION.sub(" ", _plain(text))
+    visible = _GERMAN_MITTEN.sub(" ", visible)
     if _GERMAN.search(visible):
         # German 'hat' is a verb and 'Boot' means boat. Both are common in briefs.
         visible = re.sub(r"\b(?:hat|boot)\b", " ", visible)

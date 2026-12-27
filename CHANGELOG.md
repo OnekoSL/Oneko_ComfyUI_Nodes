@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 — 2026-12-27
+
+Mit **Auto Sampler Settings** umfasst die Sammlung 52 Nodes. Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu.
+
+- **[Auto Sampler Settings (Oneko)](examples/README.md#auto-sampler-settings)** liefert Sampler, Scheduler, Steps, CFG, Phasenwechsel und optional den AuraFlow-Shift für Anima, MOSS und Krea 2. Der [Beispielworkflow](examples/oneko_auto_sampler_settings.json) verbindet zwei Phasen und zeigt die Begründung in JSON View.
+- Fehlt ein eindeutiger Hinweis auf die Variante, nimmt die Node für Anima und MOSS Standard an, für Krea 2 Turbo. Mit `rules` kannst du die Variante pro Datei festlegen. Das Turbo-Profil für MOSS ist experimentell.
+- **Ollama Reference Prompt** priorisiert ausdrücklich genannte Tageszeiten und Gefühle auch in Folgesätzen. Die Node korrigiert häufige Übersetzungsfehler bei „hockt“ und „spitze Ohren“ und prüft zusätzlich Körperhaltung, gehaltene Gegenstände und Ganzkörperansichten. Für die Textkorrektur nutzt sie den bisherigen zweiten Versuch.
+- **Anima** erkennt „mitten im Wald“ und „mitten in einem Wald“ als Ortsangaben. Diese Formulierungen führen beim Reference Prompt und beim Prompt Refiner zu keiner falschen Meldung über fehlende Fäustlinge mehr.
+- **Ollama Reference Prompt** trennt Ausdruck und Stärke vom Porträt, erhält markante Umgebungsdetails und die Tageszeit und gibt den gewünschten Figurenmerkmalen Vorrang. Bei einem globalen Stilbild werden angehängte Kunststile aus der Vokabelliste von der Handlung getrennt. Fehlen wichtige Formulierungen, kann die Node den Text einmal nachbessern und behält bei einem Fehlschlag die gültige Fassung.
+
 ## 0.7.5 — 2026-12-26
 
 Die Änderungen betreffen **Ollama Reference Prompt**. Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu.

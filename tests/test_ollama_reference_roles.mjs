@@ -150,6 +150,10 @@ test("each role explains its features and use, without changing values or replac
         const [title, features, usage] = widget.tooltip.split("\n\n");
         assert.equal(title, role);
         assert.ok(features.trim() && usage.trim());
+        if (role === "Hintergrund") assert.match(features, /Tageszeit/);
+        if (role === "Gesichtsausdruck") assert.match(features, /Stärke/);
+        if (role === "Style") assert.match(usage, /Handlung/);
+        if (role === "Person") assert.match(features, /Vorrang/);
         assert.deepEqual(rendered.at(-1), [node.id, widget.tooltip]);
         assert.equal(widget.value, role);
         assert.match(other.tooltip, /^Hintergrund/);

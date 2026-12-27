@@ -1,5 +1,57 @@
 # Beispiele
 
+## Auto Sampler Settings
+
+Öffne [oneko_auto_sampler_settings.json](oneko_auto_sampler_settings.json) als eigenen Workflow. Der Cycler steht auf `fixed`. Wähle im Loader ein installiertes Anima-Modell, den dazugehörigen Textencoder und die VAE. Das Beispiel verwendet `OldBook_01.safetensors`, `qwen_3_06b_base.safetensors` und `qwen_image_vae.safetensors`. Für MOSS oder Krea 2 auch Textencoder, CLIP-Typ und VAE an die Modellfamilie anpassen. Das Ergebnis erscheint in der Vorschau. **JSON View** zeigt die gewählten Werte und den Grund für die Auswahl.
+
+**Einbau in einen Workflow mit zwei Phasen**
+
+Verbinde den `MODEL`-Ausgang des Loaders direkt mit `model` an **Auto Sampler Settings (Oneko)**. Wenn du den Shift steuerst, muss dieser Abzweig vor ModelSamplingAuraFlow liegen, sonst entsteht ein Kreis. Optional liefert der Cycler über `unet_name` oder `ckpt_name` den Dateinamen an `model_name`. Wähle `Automatisch` und `Oneko (2 Phasen)`. Ziehe die Ausgänge auf die entsprechenden Eingabefelder oder wandle die Felder vorher in Eingänge um.
+
+| Ausgang | Ziel |
+|---|---|
+| `sampler_name`, `sampler_name_2` | `sampler_name` der beiden KSamplerSelect in Reihenfolge der Phasen |
+| `scheduler`, `steps` | Gleichnamige Felder am gemeinsamen BasicScheduler |
+| `cfg` | CFGGuider → `cfg` |
+| `switch_step` | Phase 1 → `end_at_step` und Phase 2 → `start_at_step` |
+| `shift_auraflow` | Optional ModelSamplingAuraFlow → `shift` mit `sampling=flow`. Den Wert nur für AuraFlow verwenden. |
+| `is_turbo` | Optional ein Boolean-Schalter. Gibt die verwendete Variante einschließlich manueller Regeln an. |
+| `info` | Optional JSON View (Oneko) → `text` |
+
+Beide Universal Noise Sampler Advanced verwenden dieselben `sigmas` und denselben Guider. In Phase 1 `add_noise` aktivieren und `return_with_leftover_noise` auf `enable` stellen. Den Ausgang `output` als `latent_image` an Phase 2 geben. Dort `add_noise` ausschalten, `return_with_leftover_noise` auf `disable` und `end_at_step` auf 10000 lassen. Seed, Denoise und Rauschprofil bleiben in deinen eigenen Nodes.
+
+**Startwerte für zwei Phasen**
+
+| Modell | Sampler 1 → 2 | Scheduler | Steps | CFG | Wechsel nach | AuraFlow-Shift |
+|---|---|---|---:|---:|---:|---:|
+| Anima Standard | res_2m_ode → sonar_euler | beta57 | 36 | 4,5 | 22 | 3 |
+| Anima Turbo | euler → euler | simple | 10 | 1 | 6 | 3 |
+| MOSS Standard | res_2m_ode → sonar_euler | simple | 30 | 3 | 18 | 5 |
+| MOSS Turbo (experimentell) | euler → euler | simple | 8 | 1 | 5 | 5 |
+| Krea 2 Turbo | euler → euler | simple | 8 | 1 | 5 | 3,158 |
+| Krea 2 RAW | euler → euler | simple | 52 | 4,5 | 31 | 3,158 |
+
+Die Node berechnet den Wechsel bei etwa 60 Prozent der Gesamtschritte. Für Krea 2 entspricht der AuraFlow-Faktor `exp(1,15)` dem nativen Flux-Shift von 1,15. Fehlen die Erweiterungen für `res_2m_ode` oder `sonar_euler`, verwendet die Node verfügbare Core-Sampler und nennt die fehlenden Sampler in `info`.
+
+**Ein einzelner KSampler** verwendet das Profil `Core (1 Phase)`. Verbinde nur `sampler_name`, `scheduler`, `steps` und `cfg`. Anima Standard erhält `er_sde` mit `simple`, 36 Steps und CFG 4,5. MOSS Standard erhält `er_sde` mit `simple`, 25 Steps und CFG 2,5. Die übrigen Varianten behalten die Werte aus der Tabelle.
+
+**Erkennung und Ausnahmen**
+
+Die Modellfamilie kommt bevorzugt aus dem geladenen Modell. Hinweise auf die Variante liefern explizite Turbo-Felder, Dateiname, Modelltitel und die im Safetensors-Header gespeicherten Modellquellen. Bei eingebetteten ComfyUI-Prompts verfolgt die Node die Eingänge des gespeicherten Modells. Separate Vorschauzweige und ausgeschaltete LoRAs zählen dabei nicht. Später im laufenden Workflow zugeschaltete LoRAs erkennt die Node am Loader nicht.
+
+Bei einer einzelnen unklaren Quelle prüft die Node höchstens einen weiteren Safetensors-Header im selben Ordner. JSON View kennzeichnet diese Zuordnung als abgeleitet. Ein übereinstimmender Dateiname garantiert keine identische Modellversion.
+
+Bei fehlender oder widersprüchlicher Herkunft kann eine Zuordnung unsicher sein. Dann steht in `info` eine **Annahme**. Anima und MOSS starten mit Standard, Krea 2 mit Turbo. Andere Modellfamilien erhalten generische Startwerte. Lass dort `shift_auraflow` frei.
+
+Unter den erweiterten Einstellungen kannst du in `rules` für einzelne Dateien eine Variante festlegen. Pro Zeile gilt der vollständige Dateiname mit Endung ohne Ordner. Groß- und Kleinschreibung sind egal.
+
+```text
+MeinMix.safetensors = turbo
+MeinKreaModell.safetensors = standard
+```
+
+Diese Regeln gelten nur im Modus `Automatisch`. Mit `Standard` oder `Turbo` erzwingst du die Variante für alle Dateien des aktuellen Durchlaufs.
+
 ## Save Image
 
 Öffne [oneko_save_image.json](oneko_save_image.json) und klicke auf **Run**. Zwei Farbflächen landen als einzelne Dateien in `output/Oneko/Test`. Das Beispiel braucht kein Modell. Klicke auf die Vorschau und blättere mit **←** und **→**. Der Dateiname öffnet das Original.
@@ -51,19 +103,33 @@ Fahre mit der Maus über einen Eintrag in der offenen Rollenliste. Der Tooltip e
 | Rolle | Was das Bild liefert |
 |---|---|
 | Motiv | Hauptmotiv, Form und charakteristische Merkmale |
-| Hintergrund | Umgebung und räumliche Tiefe hinter dem Motiv |
+| Hintergrund | Umgebung, Tageszeit und markante Details des Ortes bis an den Bildrand |
 | Style | Technik, Linienführung, Pinselstrich oder fotografische Anmutung |
 | Szene | Situation, Umgebung und räumliche Beziehungen |
-| Person | Gesicht und Haare einer Person. Das Outfit legst du im Text oder über **Kleidung** fest. |
+| Person | Passende Gesichtszüge und Haare. Die Figur aus dem Szenentext hat Vorrang. |
 | Farbpalette, Licht | Farbtöne oder Beleuchtung mit Lichtrichtung und Schatten |
 | Gesicht | Gesichtszüge und Haare für eine bereits vorgesehene Figur |
 | Gesichtsausdruck | Sichtbare Mimik und ihre Stärke an Brauen, Augen, Wangen und Mund |
 | Pose, Kleidung | Körperhaltung und Blickrichtung oder Outfit und Accessoires |
 | Kameraperspektive, Bildaufbau | Blickwinkel und Aufnahmeabstand oder Verteilung der Elemente im Bild |
 
-**Style** mit **Automatisch** gibt die Darstellung für das ganze Bild vor. Ollama soll das Medium und sichtbare Merkmale wie Linienführung, Schattenkanten oder Filmkorn auf das neue Motiv übertragen. Die Node gibt dem Stilbild Vorrang vor losen Stilbegriffen im Text. Bei **Präprompt** stehen die Merkmale in `style_anchor`. Eine feste Position begrenzt den Stil auf den jeweiligen Bereich. Die Übertragung erfolgt über Text. Zum Vergleichen kannst du eine zusätzliche Zufallsauswahl von Kunststilen auf Bypass stellen und den Ausgang `prompt` mit **Preview Any** verbinden.
+**Style** mit **Automatisch** gibt die Darstellung für das ganze Bild vor. Ollama beschreibt die Technik anhand von Konturen, Schattierung oder Filmkorn. Bei **Präprompt** stehen die Merkmale in `style_anchor`. Eine feste Position begrenzt den Stil auf diesen Bereich.
+
+Die Node erkennt angehängte Begriffe aus `visual_art_styles.csv` vor den Qualitätsbegriffen aus `quality_tags.csv`. Mit einem globalen Stilbild lässt sie den zusätzlichen Kunststil weg. Die Qualitätsbegriffe bleiben erhalten. So wird aus `fluid pour painting` keine Anweisung, Flüssigkeit auszugießen. Ausdrücklich beschriebene Handlungen und zitierte Aufschriften bleiben erhalten.
+
+**Hintergrund** erfasst die Tageszeit und ein markantes Merkmal der Umgebung. Zu einem Nachtwald können auch leuchtende Pilze am vorderen Wegrand gehören. **Person** überträgt passende Merkmale des Porträts. Für eine im Text gewünschte Frau lässt die Node den separat erkannten Bart eines Vorbilds weg, außer der Text nennt ihn ausdrücklich.
 
 **Gesichtsausdruck** überträgt die Mimik des Hauptgesichts im Quellbild. Wähle zum Beispiel für das Porträt **Person → Links** und für ein zweites Bild mit einem freudigen Lächeln **Gesichtsausdruck → Links**. Eine weitere Vorlage mit **Gesichtsausdruck → Rechts** kann der rechten Figur einen verärgerten Blick geben. Die Position bezeichnet die Figur im Zielbild. Ein ausdrücklich im Szenentext gewünschter Ausdruck hat Vorrang. Erkennt Ollama keine Mimik, überspringt die Node diese Referenz mit einem Hinweis.
+
+Die Node unterscheidet bei gezeichneten Gesichtern Schweißperlen und Tränen. Erkennt Ollama Sorge oder Traurigkeit zusammen mit Schweiß, offenen Augen, angehobenen Brauen und geöffnetem Mund, deutet die Node diese Kombination als Angst. Diese Zuordnung ist eine Näherung.
+
+**Beispiel für einen Szenentext mit mehreren Figuren**
+
+> Links hockt eine Elfe mit spitzen Ohren. Rechts steht eine Frau. Die Elfe ist außer sich vor Wut und zeigt mit dem Zeigefinger auf die Frau. Die Frau weicht voller Angst zurück. Mit beiden Händen hält sie einen großen goldenen Schlüssel vor ihrer Brust. Es ist Mitternacht. Beide Figuren sind vollständig sichtbar.
+
+Die Node ordnet „die Elfe“ und „die Frau“ auch in Folgesätzen zu, wenn die Bezeichnung nur an einer Position vorkommt. Bei zwei gleich bezeichneten Figuren hilft es, „links“ und „rechts“ zu wiederholen. Die Zeit und die Gefühle aus dem Text haben Vorrang vor abweichenden Angaben der Vorlagen. „Mitternacht“ ergibt `midnight`, „hockt“ wird als Hocke beschrieben und „spitze Ohren“ als `pointed ears`. Aufschriften in Anführungszeichen bleiben unverändert.
+
+Bei fehlenden Angaben zu Mimik, Tageszeit, Umgebung, Haltung, gehaltenen Gegenständen oder Bildausschnitt kann die Node den Text einmal nachbessern. Die Bilder werden dafür nicht erneut analysiert. Die Prüfung erkennt häufige deutsche und englische Formulierungen. Bei Anima, Krea 2 und MOSS kann die Node im ausführlichen Text eindeutige Lücken selbst ergänzen, etwa den fehlenden Schlüssel oder die Ganzkörperansicht. Bleiben Angaben unklar, gibt sie die bessere gültige Fassung mit einem Hinweis aus. Eine ausdrücklich begrenzte Länge hat Vorrang. Die Prüfung betrifft den Prompt. Ob die Figuren tatsächlich vollständig im Bild sind, hängt auch vom Bildmodell ab.
 
 Für zwei Porträts ersetzt du die Farbreferenzen durch **Load Image** und wählst zweimal **Person**, einmal mit **Links** und einmal mit **Rechts**. Eine weitere Referenz mit **Kleidung** und **Rechts** liefert das Outfit für die rechte Figur. In **Gewünschte Szene** genügt „Auf einer Brücke im Regen reicht die Person links der Person rechts einen gelben Papierkranich. Links ein grüner Mantel.“ Bei Handlung, Aussehen und Kleidung hat der Text Vorrang vor den Vorlagen.
 

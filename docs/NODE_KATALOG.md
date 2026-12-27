@@ -1,6 +1,6 @@
-# Node-Katalog: Oneko 0.7.5
+# Node-Katalog: Oneko 0.8.0
 
-Der aktuelle Quellstand enthält 51 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
+Der aktuelle Quellstand enthält 52 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
 ## Modellkompatibilität aller Nodes
 
@@ -28,6 +28,7 @@ Die hier geprüfte 5D-Korrektur ist eine separate lokale Änderung am ComfyUI-Co
 
 | Nodes | Voraussetzungen und Modellbeispiele |
 |---|---|
+| Auto Sampler Settings | Wählt für Anima, MOSS und Krea 2 Sampler, Scheduler, Steps, CFG, Phasenwechsel und optional den AuraFlow-Shift. Bei unklarer Turbo-Variante zeigt `info` die Annahme. [Anschlüsse und Profile](../examples/README.md#auto-sampler-settings) |
 | Universal KSampler | Verwendet den Core-Sampler für ein Modell mit passendem Conditioning und Latent. Für einen konkreten MOSS-Image-GPU-Lauf ist Pixelgleichheit zum Core-Sampler belegt. |
 | Universal Noise Sampler, Universal Noise Sampler Advanced | Verwenden die bereitgestellten `GUIDER`, `SAMPLER` und `SIGMAS`. Advanced ergänzt Noise-Mischung und optionalen späten Detail-Boost für räumliche 4D-/5D-Vorhersagen. GPU-Läufe mit Advanced sind für MOSS-Image sowie lokal für Anima und Krea 2 belegt. |
 | Noise Profile Cycler | Gibt Noise-Profile und Zählerwerte aus. Namen wie `illustrious_*` und `pony_v7_*` bezeichnen Rauschrezepte. |
@@ -51,7 +52,7 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 | Ollama Hero Portrait | Verarbeitet XML/TXT oder eingegebenen Text mit einem Ollama-Textmodell. Das Ergebnis kann an den Encoder des gewünschten Bildmodells weitergegeben werden. |
 | Ollama Video Prompt Refiner | Verwendet ein Ollama-Textmodell und formatiert Text-Prompts für MiniMax H3 oder Wan 2.2. |
 | Ollama Vision Captioner | Benötigt ein `IMAGE` und ein Ollama-Modell mit Bildunterstützung. Bei einem Batch beschreibt die Node das erste Bild. |
-| Ollama Reference Prompt | Liefert einen englischen Prompt, sechs Präprompt-Texte für den Refiner oder beides. Pro Bild wählst du Rolle und Position. **Gesichtsausdruck** liefert die Mimik unabhängig vom Porträt. Die Präprompt-Füllung lässt unbelegte Bereiche leer oder ergänzt sie passend zur Szene. Detailgrad, `temperature` (1.0), `top_p` (0.95) und `top_k` (64) sind einstellbar. [Rollen und Verkabelung](../examples/README.md#ollama-reference-prompt) |
+| Ollama Reference Prompt | Liefert einen englischen Prompt, sechs Präprompt-Texte für den Refiner oder beides. Wähle Rolle und Position pro Bild. **Gesichtsausdruck** überträgt Mimik und Stärke getrennt vom Porträt. **Hintergrund** berücksichtigt Tageszeit und markante Details. **Style** trennt die Technik von der Handlung. Die Node prüft Vorgaben zu Körperhaltung, Gegenständen und Bildausschnitt. Die Präprompt-Füllung lässt unbelegte Bereiche leer oder ergänzt sie passend zur Szene. Detailgrad, `temperature` (1.0), `top_p` (0.95) und `top_k` (64) sind einstellbar. [Rollen und Verkabelung](../examples/README.md#ollama-reference-prompt) |
 | MiniMax H3 Prompt Builder, Random Vocab String List, Multi Vocab String List | Setzen lokale Texte und Vokabular zusammen. Beim H3-Builder folgt die Ausgabe dem H3-Promptformat. |
 | Wan 2.2 Video Settings, Wan 2.2 Run Manifest, Wan 2.2 Continuation Plan, Wan 2.2 Continuation Record, Wan 2.2 Continuation Manifest | Erzeugen Einstellungen und Metadaten für TI2V-/Fortsetzungsworkflows anhand von Auflösung, Länge und Iterationen. Die eigentliche Generierung erfolgt in den nachgeschalteten Nodes. |
 | Wan 2.2 TI2V Latent | Erzeugt das Video-Latent für **Wan 2.2 TI2V-5B** mit 48 Kanälen, räumlichem Faktor 16 und zeitlichem Faktor 4. I2V benötigt ein Eingabebild und die passende Wan-2.2-VAE. |
@@ -177,6 +178,7 @@ Der Regional Sculpt Prompt Encoder verwendet denselben MOSS-/Qwen3VL-Chatvorlage
 
 | Node-ID | Anzeigename | Ausgänge |
 |---|---|---|
+| `OnekoAutoSamplerSettings` | [Auto Sampler Settings (Oneko)](../nodes/auto_sampler_settings.py) | 3 × Combo, `INT, FLOAT, INT, FLOAT, BOOLEAN, STRING` |
 | `OnekoNoiseProfileCycler` | [Noise Profile Cycler (Oneko)](../nodes/noise_profile_cycler.py) | Noise-Profil (Combo), `STRING`, 3 × `INT` |
 | `OnekoUniversalKSampler` | [Universal KSampler (Oneko)](../nodes/universal_noise_sampler.py) | `LATENT, LATENT, INT` |
 | `OnekoUniversalNoiseSampler` | [Universal Noise Sampler (Oneko)](../nodes/universal_noise_sampler.py) | `LATENT, LATENT, INT` |

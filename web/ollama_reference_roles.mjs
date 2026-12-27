@@ -11,20 +11,20 @@ const roleHelp = new Map([
         "Wähle diese Rolle, wenn du zum Beispiel ein bestimmtes Motorrad in einer neuen Umgebung zeigen möchtest.",
     ]],
     ["Hintergrund", [
-        "Umgebung, Flächen und räumliche Tiefe hinter dem Motiv. Personen und Objekte im Vordergrund bleiben außen vor.",
-        "Setze deine eigene Figur zum Beispiel vor die Skyline aus der Vorlage.",
+        "Umgebung, Tageszeit und markante Details des Ortes bis an den Bildrand.",
+        "Auch leuchtende Pilze am vorderen Wegrand gehören zum Wald. Personen aus der Vorlage bleiben außen vor.",
     ]],
     ["Style", [
         "Ollama beschreibt die Technik der Vorlage, etwa Konturen, Schattierung, Glanzlichter oder Filmkorn.",
-        "Automatisch gilt für das ganze Bild und hat Vorrang vor losen Stilbegriffen. Mit einer festen Position gilt der Stil nur dort.",
+        "Automatisch gilt für das ganze Bild. Ein angehängter Kunststil soll keine Handlung auslösen. Eine feste Position begrenzt den Stil auf diesen Bereich.",
     ]],
     ["Szene", [
         "Schauplatz, Handlung und räumliche Beziehungen zwischen den Beteiligten.",
         "Stelle die Situation mit eigenen Figuren nach. Zum Beispiel reicht eine Figur der anderen am Bahnsteig einen Schirm.",
     ]],
     ["Person", [
-        "Gesicht und Haare der Hauptperson, ohne Kleidung und Pose.",
-        "Lege damit eine Figur fest. Wähle für ihre Kleidung und Pose dieselbe feste Position.",
+        "Die Figur aus deinem Text erhält passende Gesichtszüge und Haare aus dem Porträt. Deine ausdrücklichen Angaben haben Vorrang.",
+        "Wähle für Kleidung, Pose und Gesichtsausdruck derselben Figur dieselbe Position.",
     ]],
     ["Farbpalette", [
         "Hauptfarben, Akzentfarben, Farbtöne und ihre ungefähren Anteile.",
@@ -39,7 +39,7 @@ const roleHelp = new Map([
         "Gib einer bereits vorgesehenen Figur diese Merkmale, ohne eine weitere Person hinzuzufügen.",
     ]],
     ["Gesichtsausdruck", [
-        "Mimik und ihre Stärke, etwa ein freudiges Lächeln oder vor Ärger zusammengezogene Brauen. Gesichtszüge und Frisur bleiben bei der Zielperson.",
+        "Ausdruck und Stärke zusammen mit sichtbaren Merkmalen an Augen, Brauen und Mund. Die Mimik hat Vorrang vor dem Gesichtsausdruck im Porträt.",
         "Wähle dieselbe Position wie bei „Person“. Bei mehreren Gesichtern im Quellbild zählt das Hauptgesicht.",
     ]],
     ["Pose", [

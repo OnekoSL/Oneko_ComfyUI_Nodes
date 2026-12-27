@@ -1,5 +1,15 @@
 # Validierungsstand
 
+## Release 0.8.0 — 27.12.2026
+
+Im isolierten Quellstand mit 52 Nodes bestanden unter ComfyUI 0.50.0 **2.135 Python-Tests und 123 Untertests** im CPU-Modus. Zusätzlich bestanden **101 JavaScript-Tests**. Windows erlaubte in zwei Tests keine symbolischen Links. Ein GPU-Test für Noise Profile Blend benötigte 3 GiB freien Grafikspeicher und wurde ebenfalls übersprungen.
+
+Die [Tests für Auto Sampler Settings](../tests/test_auto_sampler_settings.py) prüfen die Turbo-Erkennung, Dateiregeln, unlesbare Header, fehlende Zusatzsampler und die Übergabe zwischen den Sampling-Phasen. ComfyUI akzeptierte den [Beispielworkflow](../examples/oneko_auto_sampler_settings.json) bei der Prompt-Validierung. Ein GPU-Bildvergleich der neuen Profile steht aus.
+
+Bei einer lokalen Stichprobe ordnete ComfyUI alle 118 geprüften Safetensors-Header den Modellfamilien Anima, MOSS oder Krea 2 zu. Für die Auswahl zwischen Standard und Turbo fand die Node in 19 Fällen Hinweise. In 99 Fällen verwendete sie die dokumentierte Annahme der jeweiligen Familie. Die Stichprobe belegt keine Trefferquote für die Turbo-Erkennung.
+
+Die [Tests für Ollama Reference Prompt](../tests/test_ollama_reference_prompt.py) prüfen unter anderem die Zuordnung von Gesichtsausdrücken, die Trennung von Stil und Handlung sowie den Erhalt gültiger Texte bei einem fehlgeschlagenen Korrekturversuch.
+
 ## Release 0.7.0 — 23.12.2026
 
 Unter ComfyUI 0.49.3 bestanden im CPU-Modus **2.019 Python-Tests und 123 Untertests**. Zusätzlich bestanden **96 JavaScript-Tests**. Zwei Tests für symbolische Links wurden unter Windows wegen fehlender Berechtigungen übersprungen.

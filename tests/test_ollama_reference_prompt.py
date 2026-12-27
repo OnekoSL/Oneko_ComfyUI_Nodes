@@ -169,7 +169,7 @@ def test_source_uniform_and_inscription_are_not_part_of_the_portrait(monkeypatch
     post = Mock(return_value={"done": True, "message": {"content": json.dumps(observed)}})
     monkeypatch.setattr(ref, "_post_chat", post)
     result = ref._chat_text(ref.DEFAULT_OLLAMA_URL, ref.DEFAULT_MODEL, {"role": "user"}, "portrait", {})
-    assert set(post.call_args.args[1]["format"]["required"]) == {"face", "hair"}
+    assert set(post.call_args.args[1]["format"]["required"]) == {"face", "hair", "facial_hair"}
     assert result == {"face": "oval face", "hair": "short brown hair"}
 
 
@@ -360,8 +360,8 @@ def test_expressions_follow_positions_independently_of_identity(offline, side, o
         "Zwei Personen auf der Bühne.", "vision", "krea2", refs, output_mode="Beides", seed=42)
     first, portrait, second, final = [call.args[1] for call in offline.call_args_list]
     assert first["format"] == second["format"]
-    assert set(first["format"]["properties"]) == set(smile)
-    assert set(portrait["format"]["properties"]) == {"face", "hair"}
+    assert set(first["format"]["properties"]) == set(smile) | {"intensity", "face_marks"}
+    assert set(portrait["format"]["properties"]) == {"face", "hair", "facial_hair"}
     assert "Bühne" not in first["messages"][0]["content"]
     assert first["messages"][0]["content"] == second["messages"][0]["content"]
     content = final["messages"][-1]["content"]
@@ -433,7 +433,8 @@ def test_krea2_global_style_keeps_technique_separate_from_scene(offline, mode):
     content = synthesis["messages"][-1]["content"]
     styles, _ = json.JSONDecoder().raw_decode(content.split("Global style:\n")[1])
     assert styles == [technique] and "boats" not in content
-    assert content.index("fluid pour painting") < content.index("Global style:")
+    assert "fluid pour painting" not in content
+    assert 'Ein Fahrrad am Schild "WALD_07".' in content
     assert "images" not in synthesis["messages"][-1]
     if mode != "Präprompt":
         assert ref.krea2.STYLE_CAPTION in content and ref.krea2.CAPTION not in content
@@ -441,6 +442,325 @@ def test_krea2_global_style_keeps_technique_separate_from_scene(offline, mode):
     if mode != "Prompt":
         assert synthesis["format"]["properties"]["style_anchor"]["minLength"] == 1
         assert out[2] == answer["style_anchor"]
+
+
+@pytest.mark.parametrize("profile", ["krea2", "anima", "moss_image"])
+def test_role_repair_reuses_all_observations_and_separates_style_vocabulary(offline, profile):
+    refs = {"image_1": image(1), "role_1": "Hintergrund",
+            "image_2": image(0), "role_2": "Person", "position_2": "Rechts",
+            "image_3": image(2), "role_3": "Style",
+            "image_4": image(0), "role_4": "Gesichtsausdruck", "position_4": "Rechts"}
+    scene = "Im Wald links hockt eine Elfe und rechts ist eine Frau"
+    instruction = scene + " fluid pour painting volumetric lighting vivid colors skin detail"
+    corrected = ("Two figures in a forest at night, beside glowing mushrooms. An elf crouches on the left. "
+                 "On the right, a woman with dark hair shows intense fear, her eyes wide.")
+    offline.side_effect = [
+        _response(dict(details="misty forest", landmark="glowing mushrooms", time_of_day="night")),
+        _response(dict(face="high cheekbones", hair="dark hair", facial_hair="black moustache")),
+        _response(dict(medium="ink illustration", rendering="fine outlines, sharp shadows")),
+        _response(dict(expression="fear", intensity="intense", eyes_and_brows="wide eyes",
+                       mouth_and_cheeks="parted lips")),
+        _response(dict(prompt="An elf crouches on the left. A woman smiles on the right in a forest.")),
+        _response(dict(prompt=corrected)),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute(instruction, "vision", profile, refs, seed=76)
+    assert out.result[0] == corrected and out.ui["reference_warnings"] == []
+    assert offline.call_count == 6
+    for call in offline.call_args_list[-2:]:
+        msg = call.args[1]["messages"][-1]
+        assert "images" not in msg and call.args[1]["options"]["seed"] == 76
+        assert "fluid pour painting" not in msg["content"] and "moustache" not in msg["content"]
+        assert "high cheekbones" in msg["content"] and "dark hair" in msg["content"]
+        assert "volumetric lighting, vivid colors, skin detail" in msg["content"]
+        assert "Requested scene:\n" + scene in msg["content"]
+    repair = offline.call_args.args[1]["messages"][-1]["content"].split("Correct the previous error")[1]
+    assert 'prompt (right) "intense fear"' in repair and "glowing mushrooms" in repair and "night" in repair
+
+
+@pytest.mark.parametrize("retry", [_response(dict(prompt="A forest.")), {"done_reason": "length"},
+                                   RuntimeError("model unavailable")])
+def test_missing_background_keeps_valid_output_on_failed_optional_repair(offline, retry):
+    refs = {"image_2": image(0), "role_2": "Hintergrund"}
+    offline.side_effect = [
+        _response(dict(details="pine forest", landmark="glowing mushrooms", time_of_day="night")),
+        _response(dict(prompt="A pine forest at night.")), retry,
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute("Wald", "vision", "krea2", refs)
+    assert out.result[0] == "A pine forest at night."
+    assert "glowing mushrooms" in out.ui["reference_warnings"][0]
+    assert "night" not in out.ui["reference_warnings"][0]
+    assert offline.call_count == 3
+
+
+def test_expression_checked_in_the_assigned_refiner_region(offline):
+    refs = {"image_1": image(0), "role_1": "Gesichtsausdruck", "position_1": "Rechts"}
+    caption = "Two people stand together. The woman on the right shows clear fear."
+    corrected = _notes(prompt=caption, left="A man", right="A woman showing clear fear")
+    offline.side_effect = [
+        _response(dict(expression="fear", intensity="clear", eyes_and_brows="raised brows", mouth_and_cheeks="")),
+        _response(dict(corrected, left="A man showing clear fear", right="A woman")),
+        _response(corrected),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute("Links ein Mann, rechts eine Frau", "vision", "moss_image",
+                                                 refs, output_mode="Beides")
+    assert out.result[4] == corrected["right"] and out.ui["reference_warnings"] == []
+    assert 'right "clear fear"' in offline.call_args.args[1]["messages"][-1]["content"]
+
+
+def test_swapped_expressions_in_caption_are_detected_in_either_order():
+    phrases = [("left", "intense anger"), ("right", "clear fear")]
+    wrong = "On the left, a look of clear fear. On the right, a face showing intense anger."
+    right = "On the right is a look of clear fear. On the left is a face showing intense anger."
+    assert len(ref._missing_phrases(wrong, phrases)) == 2
+    assert not ref._missing_phrases(right, phrases)
+    trailing = "A figure showing intense anger sits on the left, while a woman showing clear fear stands on the right."
+    assert not ref._missing_phrases(trailing, phrases)
+
+
+def test_background_check_allows_connecting_words_but_requires_distinctive_details():
+    phrase = "Glowing fungi in dark forest path"
+    assert ref._contains_phrase("At dusk, glowing fungi dotting the dark forest path.", phrase)
+    assert not ref._contains_phrase("Fungi dot the dark forest path.", phrase)
+    assert not ref._contains_phrase("The sky is glowing. Fungi dot the dark forest path.", phrase)
+    assert ref._contains_phrase("She shows an intense look of fear.", "intense fear")
+    assert not ref._contains_phrase("Her expression suggests subtle fear.", "intense fear")
+
+
+@pytest.mark.parametrize("marks,eyes,emotion,expected", [
+    ("sweat", "Open eyes, raised inner brows", "Sadness", "fear"),
+    ("tears", "Open eyes, raised inner brows", "sadness", "sadness"),
+    ("sweat", "Drooping lids, raised inner brows", "sadness", "sadness"),
+    ("sweat", "Wide eyes, lifted brows", "surprise", "surprise"),
+    ("", "Wide eyes, lifted brows", "concern", "concern"),
+])
+def test_facial_marks_are_considered_with_eyes_and_lips(marks, eyes, emotion, expected):
+    observed = dict(face_marks=marks, eyes_and_brows=eyes, mouth_and_cheeks="parted lips",
+                    intensity="clear", expression=emotion)
+    evidence = ref._read_response(_response(observed), "expression", ())
+    assert evidence["expression"] == expected
+    assert evidence["intensity"] == "clear"
+    assert evidence["eyes_and_brows"] == eyes
+
+
+def test_scene_can_override_both_expression_and_background(offline):
+    refs = {"image_1": image(1), "role_1": "Hintergrund",
+            "image_2": image(0), "role_2": "Gesichtsausdruck", "position_2": "Rechts"}
+    caption = "A laughing woman on the right in a sunny forest."
+    offline.side_effect = [
+        _response(dict(details="forest", landmark="red flowers", time_of_day="night")),
+        _response(dict(expression="fear", intensity="intense", eyes_and_brows="wide eyes", mouth_and_cheeks="")),
+        _response(dict(prompt=caption)),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        "Die Frau rechts lacht am Tag im Wald ohne Blumen.", "vision", "krea2", refs)
+    assert out.result[0] == caption and out.ui["reference_warnings"] == []
+
+
+FOREST = (
+    "Mitten in einem dunklen, verwunschenen Wald hockt links eine blonde Elfe mit spitzen Ohren. "
+    "Rechts steht eine Frau mit dunklen Haaren.\n"
+    "Die Elfe ist außer sich vor Wut und schreit die Frau an. Sie zeigt mit dem Zeigefinger auf die Frau.\n"
+    "Die Frau weicht voller Angst zurück. Ihre Augen sind weit aufgerissen. "
+    "Mit beiden Händen hält sie einen großen goldenen Schlüssel vor ihrer Brust.\n"
+    "Es ist Mitternacht. Beide Figuren sind vollständig sichtbar."
+)
+FOREST_CAPTION = (
+    "A full-body view in a forest at midnight with glowing mushrooms. "
+    "On the left, a blonde elf with pointed ears crouches in intense anger while pointing her index finger. "
+    "On the right, a terrified woman holds a large gold key against her chest with both hands."
+)
+
+
+@pytest.mark.parametrize("profile", ["anima", "moss_image", "krea2"])
+def test_written_scene_overrides_later_conflicting_observations(offline, profile):
+    refs = {"image_1": image(1), "role_1": "Hintergrund",
+            "image_2": image(0), "role_2": "Gesichtsausdruck", "position_2": "Rechts",
+            "image_3": image(2), "role_3": "Gesichtsausdruck", "position_3": "Links"}
+    weak = dict(expression="sadness", intensity="subtle", eyes_and_brows="downcast eyes",
+                mouth_and_cheeks="drooping lips", face_marks="tears")
+    offline.side_effect = [
+        _response(dict(details="misty woods at dusk", time_of_day="dusk", landmark="glowing mushrooms")),
+        _response(weak), _response(dict(weak, expression="joy")),
+        _response(dict(prompt="On the left, a blonde elf stands. On the right, a worried woman stands at dusk.")),
+        _response(dict(prompt=FOREST_CAPTION)),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute(FOREST, "vision", profile, refs, seed=92)
+    assert out.result[0] == FOREST_CAPTION and not out.ui["reference_warnings"]
+    assert offline.call_count == 5
+    for call in offline.call_args_list[-2:]:
+        msg = call.args[1]["messages"][-1]
+        assert "images" not in msg and call.args[1]["options"]["seed"] == 92
+        evidence, _ = json.JSONDecoder().raw_decode(msg["content"].split("observations:\n")[1])
+        assert [n["details"] for n in evidence] == [
+            {"details": "misty woods at midnight", "time_of_day": "midnight", "landmark": "glowing mushrooms"},
+            {"expression": "fear", "intensity": "intense"},
+            {"expression": "anger", "intensity": "intense"},
+        ]
+        assert all(term not in msg["content"] for term in ("dusk", "sadness", "downcast", "drooping", "joy"))
+    repair = msg["content"].split("Correct the previous error")[1]
+    for cue in ('(left) "crouching', '(left) "pointed ears', '(left) "intense anger', '(right) "intense fear',
+                '(right) "holding a large golden key with both hands at chest level', "full-body"):
+        assert cue in repair
+
+
+@pytest.mark.parametrize("first,second", [("links", "rechts"), ("rechts", "links")])
+def test_followup_only_overrides_the_named_person(first, second):
+    text = f"Hier steht {first} ein Musiker. Eine Frau wartet {second}. Der Musiker lächelt."
+    notes = [dict(role="Gesichtsausdruck", placement=ref.PLACEMENTS[p],
+                  details=dict(expression="sadness", intensity="clear")) for p in (first, second)]
+    kept = list(ref.scene_text.prioritize_text(text, notes))
+    assert not kept[0]["details"] and kept[1] == notes[1]
+    assert list(ref._reference_phrases(text, kept)) == [(ref.PLACEMENTS[second], "clear sadness")]
+    assert notes[0]["details"]["expression"] == "sadness"
+
+
+@pytest.mark.parametrize("verb,expected", [("hocks", "crouches"), ("is hocking", "is crouching"),
+                                          ("is hocked", "is crouched")])
+def test_translation_repairs_are_contextual_and_protect_printed_words(verb, expected):
+    source = "Eine Elfe mit spitzen Ohren hockt links. Es ist Mitternacht."
+    caption = f'The elf with spitzen ears {verb} in the left at dusk. A sign reads "hocks, dusk, spit ear".'
+    clean = ref.scene_text.clean_translation(caption, source)
+    assert clean == f'The elf with pointed ears {expected} on the left at midnight. A sign reads "hocks, dusk, spit ear".'
+    assert ref.scene_text.clean_translation(caption, 'Ein Schild sagt „Mitternacht, hockt, spitze Ohren“.') == caption
+    assert ref.scene_text.clean_translation("A horse's hocks at dusk.", "Ein Pferd am Abend.") == "A horse's hocks at dusk."
+
+
+def test_optional_omissions_keep_output_and_restore_unambiguous_prop_and_framing(offline):
+    source = ("Links steht ein Mann. Rechts eine Frau. Die Frau hält mit beiden Händen eine Laterne. "
+              "Beide Figuren sind vollständig sichtbar.")
+    first = "On the left, a man waits. On the right, a woman looks back."
+    offline.side_effect = [_response(dict(prompt=first)), RuntimeError("no second answer")]
+    out = ref.OnekoOllamaReferencePrompt.execute(source, "text", "anima", {})
+    assert out.result[0].startswith(first) and "head to toe" in out.result[0]
+    assert "right figure is holding a lantern with both hands" in out.result[0]
+    assert not out.ui["reference_warnings"]
+    assert offline.call_count == 2
+
+
+def test_translation_and_object_owner_are_checked_in_each_branch(offline):
+    answer = _notes(prompt=FOREST_CAPTION, style_anchor="", word_salad="Both figures fully visible at dusk.",
+                    left="A blonde elf with spit ear is hocking in intense anger, pointing.",
+                    right="A woman in intense fear holds a large gold key with both hands against her chest.")
+    offline.side_effect = [
+        _response(dict(answer, left=answer["left"] + " " + answer["right"], right="A terrified woman.")),
+        _response(answer),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute(FOREST, "text", "anima", {}, output_mode="Beides")
+    assert out.result[0] == FOREST_CAPTION and out.result[4] == answer["right"]
+    assert "midnight" in out.result[1] and "pointed ears is crouching" in out.result[3]
+    assert 'right "holding a large golden key' in offline.call_args.args[1]["messages"][-1]["content"]
+    assert not out.ui["reference_warnings"]
+
+
+def test_ambiguous_or_excluded_details_do_not_add_scene_requirements():
+    source = 'Ein Schild „Mitternacht. Sie hockt mit spitzen Ohren.“ Kein Ganzkörperbild. Rechts hält sie keinen Schlüssel.'
+    assert not list(ref.scene_text.written_cues(source))
+    assert not list(ref.scene_text.written_cues("From dusk to midnight, no full-body shot."))
+    assert not list(ref.scene_text.written_cues("A full-length dress. A horse with dark hocks."))
+    assert not list(ref.scene_text.written_cues("She holds a key role in the play."))
+
+
+def test_scene_cues_respect_a_requested_sentence_limit(offline):
+    caption = "The elf waits at night."
+    offline.side_effect = [_response(dict(prompt=caption + " A woman watches."))]
+    result = ref.OnekoOllamaReferencePrompt.execute("In einem Satz. " + FOREST, "text", "krea2", {})
+    assert result.result[0] == caption.replace("night", "midnight")
+    assert offline.call_count == 1
+
+
+def test_repeated_omissions_are_repaired_only_with_unambiguous_owners(offline):
+    caption = ("At dusk, a forest. On the left, a blonde elf with a subtle anger expression "
+               "points her index finger, while on the right, a woman shows subtle sadness. "
+               "scene: dusk; scene: pine trees; left: subtle anger; right: subtle sadness")
+    offline.return_value = _response(dict(prompt=caption))
+    out = ref.OnekoOllamaReferencePrompt.execute(FOREST, "text", "krea2", {})
+    prompt = out.result[0]
+    assert "scene:" not in prompt and "dusk" not in prompt
+    assert "a crouching blonde elf with pointed ears and an intense anger expression" in prompt
+    assert "intense anger" in prompt and "woman shows intense fear" in prompt
+    assert prompt.count("key") == 1 and "right figure is holding a large golden key with both hands" in prompt
+    assert not out.ui["reference_warnings"] and offline.call_count == 2
+
+
+def test_unresolved_request_preserves_valid_draft_and_does_not_duplicate_a_prop(offline):
+    source = "Links hockt ein Mann. Rechts hält eine Frau mit beiden Händen einen großen goldenen Schlüssel."
+    caption = "On the left, a man stands. On the right, a woman carries a golden key in one hand."
+    offline.side_effect = [_response(dict(prompt=caption)), _response(dict(prompt="An empty room."))]
+    out = ref.OnekoOllamaReferencePrompt.execute(source, "text", "moss_image", {})
+    assert out.result[0] == caption
+    assert "crouching" in out.ui["reference_warnings"][0]
+    assert offline.call_count == 2
+
+
+@pytest.mark.parametrize("grip", ["against her chest", "in both hands"])
+def test_missing_grip_is_completed_on_the_same_object(offline, grip):
+    source = "Links wartet ein Mann. Rechts hält die Frau mit beiden Händen einen goldenen Schlüssel vor ihrer Brust."
+    caption = f"On the left, a man waits. On the right, a woman holds a gold key {grip}."
+    offline.return_value = _response(dict(prompt=caption))
+    out = ref.OnekoOllamaReferencePrompt.execute(source, "text", "krea2", {})
+    assert out.result[0].count("key") == out.result[0].count("chest") == out.result[0].count("both hands") == 1
+    assert not out.ui["reference_warnings"] and offline.call_count == 2
+
+
+def test_pointing_does_not_split_a_subject_description():
+    text = ("On the left, a woman sweats; this woman is pointing towards the right figure, "
+            "while on the right, a man waits.")
+    sections = ref.scene_text.caption_sections(text)
+    assert "pointing" in sections["left"] and sections["right"].startswith("on the right")
+    assert not ref.scene_text.caption_sections('A sign reads "On the left. On the right."')
+
+
+def test_written_requests_outrank_reference_wording_on_retry(offline):
+    refs = {"image_1": image(1), "role_1": "Hintergrund"}
+    good = "A crouching musician holds a lantern."
+    offline.side_effect = [
+        _response(dict(time_of_day="morning", landmark="clock tower", details="a square")),
+        _response(dict(prompt=good)),
+        _response(dict(prompt="A musician holds a lantern at the clock tower in the morning.")),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute("Ein Musiker hockt und hält eine Laterne.", "vision", "anima", refs)
+    assert out.result[0] == good
+    assert out.ui["reference_warnings"] and offline.call_count == 3
+
+
+def test_clean_translation_never_strips_quoted_notes_or_ambiguous_times():
+    literal = 'The sign says "One. scene: dusk; scene: dusk".'
+    assert ref.scene_text.clean_translation(literal, "Um Mitternacht.") == literal
+    assert ref.scene_text.clean_translation("At dusk.", "Ein Mantel in midnight blue.") == "At dusk."
+    assert ref.scene_text.clean_translation("At dusk.", "Kurz vor Mitternacht.") == "At dusk."
+
+
+def test_optional_reference_check_leaves_a_skipped_anima_prompt_alone(offline):
+    refs = {"image_1": image(1), "role_1": "Hintergrund"}
+    offline.side_effect = [
+        _response(dict(details="town square", landmark="clock tower", time_of_day="night")),
+        _response(dict(prompt="A store window faces the street.")),
+        _response(dict(prompt="A store window faces the street.")),
+    ]
+    out = ref.OnekoOllamaReferencePrompt.execute("A shop window displaying a dress.", "vision", "anima", refs)
+    assert all(isinstance(value, ExecutionBlocker) and value.message is None for value in out.result)
+    assert len(out.ui["reference_warnings"]) == 1 and "dress" in out.ui["reference_warnings"][0]
+    assert offline.call_count == 3
+
+
+@pytest.mark.parametrize("scene,pos,omit", [
+    ("Links ein Mann mit Schnurrbart und rechts eine Frau", "right", True),
+    ("Links ein Mann mit Schnurrbart und rechts eine Frau", "left", False),
+    ("In der Mitte eine Frau mit Bart", "center", False),
+    ('A clean-shaven actor with a sign reading "beard"', None, True),
+    ("Eine Person steht im Park", None, False),
+])
+def test_facial_hair_override_is_local_and_respects_explicit_requests(scene, pos, omit):
+    assert ref._omit_source_beard(scene, pos) is omit
+
+
+def test_style_suffix_does_not_consume_an_explicit_action_or_lettering():
+    for text in ('A sign says "fluid pour painting"', 'A visitor looks at a digital painting',
+                 'A woman pours water into a bowl.', 'Render this as watercolor painting vivid colors'):
+        assert ref._separate_rendering(text, True) == (text, [])
+    text = 'A woman pours water into a bowl. fluid pour painting vivid colors'
+    assert ref._separate_rendering(text, False) == ('A woman pours water into a bowl.',
+                                                    ['fluid pour painting', 'vivid colors'])
 
 
 def test_placed_style_is_never_promoted_to_global_style():
@@ -489,7 +809,7 @@ def test_clothing_truncation_retries_only_that_image_with_compact_schema(offline
     assert retry["format"]["properties"]["source_only"]["enum"] == [""]
     assert retry["format"]["properties"]["details"]["maxLength"] == 240
     assert first["format"]["properties"]["details"]["maxLength"] == 768
-    assert background["format"] == first["format"]
+    assert set(background["format"]["properties"]) == {"time_of_day", "landmark", "details"}
     assert "blue linen jacket" in final["messages"][-1]["content"]
     assert "partial" not in final["messages"][-1]["content"]
 
@@ -570,6 +890,16 @@ def test_krea2_only_distinct_fixed_people_count(offline, second_role, position):
     result = ref.OnekoOllamaReferencePrompt.execute("Eine Frau im Wald.", "vision", "krea2", refs)
     assert result.result[0] == "One woman stands in a forest."
     assert offline.call_count == 4
+
+
+def test_anima_german_location_does_not_skip_the_prompt(offline):
+    source = "anime save Mitten in einem dunklen, verwunschenen Wald hockt links eine blonde Elfe. Rechts steht eine Frau."
+    caption = "A blonde elf crouches on the left in a dark forest. A woman stands on the right."
+    offline.return_value = _response({"prompt": caption})
+    out = ref.OnekoOllamaReferencePrompt.execute(source, "vision", "anima", {})
+    assert out.result[0] == caption
+    assert out.ui["reference_warnings"] == []
+    assert offline.call_count == 1
 
 
 def test_anima_detail_repair_preserves_the_corrected_prompt(offline):

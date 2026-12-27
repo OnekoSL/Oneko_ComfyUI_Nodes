@@ -1,0 +1,373 @@
+"""Written scene cues for Ollama Reference Prompt, independent of image observations."""
+
+import re
+from dataclasses import dataclass
+
+from .anima_tags import wants_full_body
+from .krea2_prompt import QUOTES
+
+
+REGION_HINTS = {
+    "left": r"links\w*|linke[nmrs]?|left(?:most)?",
+    "right": r"rechts\w*|rechte[nmrs]?|right(?:most)?",
+    "top": r"oben\w*|obere[nmrs]?|oberhalb|oberrand|top|upper(?:most)?|above|overhead",
+    "bottom": r"unten\w*|untere[nmrs]?|unterhalb|unterrand|bottom|lower(?:most)?|below|beneath",
+}
+_REGION = re.compile(r"\b(?:" + "|".join(
+    f"(?P<{key}>{pattern})" for key, pattern in
+    {**REGION_HINTS, "center": r"mittig|mitte|cent(?:er|re)"}.items()
+) + r")\b(?!\s+(?:hand|arm|eye|leg|foot|ear|lip|brow|auge|bein|ohr|fuss|of)\b)")
+_LITERAL = re.compile(QUOTES.pattern + r"|(?<!\w)@[\w.-]+", re.S)
+_NEGATIVE = re.compile(r"\b(?:no|not|never|without|avoid|exclude|kein\w*|nicht|ohne|statt|vermeide)\b[^.,;!?\n]*")
+_CONTINUATION = re.compile(
+    r"^(?:sie|er|ihr\w*|sein\w*|she|he|her|his|their|they|mit beiden händen|with both hands)\b"
+)
+
+
+def _parts(instruction):
+    """Keep distinct subjects apart even when their introductions share one line."""
+    plain = _LITERAL.sub(" ", instruction).casefold()
+    for sentence in re.split(r"[.!?;\n]+", plain):
+        pieces = re.split(r"(\s+(?:while|whereas|während|und|and)\s+|,\s*)", sentence.strip())
+        current = pieces[0]
+        for join, piece in zip(pieces[1::2], pieces[2::2]):
+            if _REGION.search(piece) and _REGION.search(current):
+                yield current
+                current = piece
+            else:
+                current += join + piece
+        if current:
+            yield current
+
+
+def placed_clauses(instruction):
+    """Resolve a repeated subject only when its noun identifies one position."""
+    clauses = list(_parts(instruction))
+    places = {}
+    for text in clauses:
+        positions = {m.lastgroup for m in _REGION.finditer(text)}
+        if len(positions) == 1:
+            for word in re.findall(r"\b[\w-]{3,}\b", text):
+                places.setdefault(word, set()).update(positions)
+    previous = None
+    for text in clauses:
+        positions = {m.lastgroup for m in _REGION.finditer(text)}
+        if not positions:
+            subject = re.match(r"(?:die|der|das|the)\s+([\w-]+)\b", text)
+            if subject:
+                positions = places.get(subject[1], set())
+            elif previous and _CONTINUATION.search(text):
+                positions = {previous}
+        previous = next(iter(positions)) if len(positions) == 1 else None
+        yield previous, text
+
+
+def target_clause(instruction, placement):
+    plain = _LITERAL.sub(" ", instruction).casefold()
+    if not placement or not _REGION.search(plain):
+        return plain
+    return ". ".join(text for pos, text in placed_clauses(instruction) if pos == placement)
+
+
+_TIME = re.compile(
+    r"\b(?:mitternacht\w*|nacht\w*|nächtlich\w*|mittags?|tag(?:s|es\w*)?|morgen\w*|abend\w*|"
+    r"sonnen\w*|dämmer\w*|midnight|night\w*|day\w*|morning|evening|twilight|sun\w*|dawn|dusk|noon)\b"
+)
+_MIDNIGHT = re.compile(r"\b(?:mitternachts?|midnight)\b(?![- ](?:blue|black)\b)")
+_NIGHT = re.compile(
+    r"\b(?:dusk|dawn|twilight|(?<=at )night|night(?=,| (?:scene|setting|conditions|background)))\b", re.I
+)
+_EXPRESSION = re.compile(
+    r"\b(?:lächel\w*|lach\w*|fröh\w*|freud\w*|wüt\w*|wut|ärger\w*|ängst\w*|angst|"
+    r"traur\w*|weint|weinen\w*|grins\w*|smil\w*|laugh\w*|happy|joy\w*|angry|anger|fear\w*|"
+    r"panik|panisch\w*|scared|terrified|furious|frightened|sad\w*|cry\w*|neutral\w*)\b"
+)
+_INTENSE_FEAR = re.compile(r"\b(?:voller angst|grosse[rn]? angst|panik|panisch\w*|terrified|intense fear)\b")
+_INTENSE_ANGER = re.compile(r"\b(?:ausser sich vor wut|voller wut|rasend\w* vor wut|furious|intense anger)\b")
+
+
+def has_time(text):
+    return bool(_TIME.search(text))
+
+
+def has_expression(text):
+    return bool(_EXPRESSION.search(text))
+
+
+def _midnight(plain):
+    # Do not replace a transition or a contrast between different times of day.
+    return _MIDNIGHT.search(_NEGATIVE.sub(" ", plain)) and not re.search(
+        r"\b(?:dusk|dawn|evening|sunset|sunrise|noon|morning|mittag|morgen|abend|dämmerung|"
+        r"sonnenaufgang|sonnenuntergang|before midnight|after midnight|vor mitternacht|nach mitternacht)\b", plain)
+
+
+def prioritize_text(instruction, notes):
+    """Remove conflicting evidence before it can also enter the placement instructions."""
+    plain = target_clause(instruction, None)
+    for note in notes:
+        detail = note["details"]
+        if isinstance(detail, dict):
+            if note["role"] == "Hintergrund" and has_time(plain):
+                detail = dict(detail)
+                detail.pop("time_of_day", None)
+                if _midnight(plain):
+                    detail["time_of_day"] = "midnight"
+                    for field in ("landmark", "details"):
+                        if field in detail:
+                            detail[field] = clean_translation(detail[field], instruction)
+            elif note["role"] == "Gesichtsausdruck":
+                subject = target_clause(instruction, note.get("placement"))
+                if has_expression(subject):
+                    # Incompatible eyes, lips and tears would still imply the old emotion.
+                    # Keep the role and destination, including for regional refiner notes.
+                    detail = {}
+                    emotion = _strong_emotion(_NEGATIVE.sub(" ", subject))
+                    if emotion:
+                        detail = {"expression": emotion, "intensity": "intense"}
+        yield {**note, "details": detail}
+
+
+@dataclass(frozen=True)
+class Cue:
+    position: str | None
+    phrase: str
+    patterns: tuple[str, ...]
+    prop: str = ""
+
+    def present(self, text):
+        plain = _NEGATIVE.sub(" ", _LITERAL.sub(" ", text).casefold())
+        return all(re.search(rf"\b(?:{pattern})\b", plain) for pattern in self.patterns)
+
+
+_CROUCH = re.compile(r"\b(?:hockt|hocken|hockend\w*|kauert|kauern|kauernd\w*|in der hocke|crouch\w*|squat\w*)\b")
+_EARS = re.compile(r"\b(?:spitze[nmrs]?|pointed|pointy)\s+(?:ohren|ears)\b")
+_FULL = re.compile(
+    r"\b(?:beide|alle|zwei|both|all|two)\s+(?:figuren|personen|charaktere|figures|people|characters|subjects)"
+    r"\s+(?:(?:sind|sollen|are|must be)\s+)?(?:vollständig sichtbar|ganz zu sehen|(?:fully|entirely) visible)\b"
+)
+_FRAMING = Cue(None, "full-body framing, head to toe with feet in frame",
+               (r"full[ -]?(?:body|length|shot)|head[ -]to[ -](?:toes?|foot)|(?:fully|entirely) visible|"
+                r"entire (?:body|figure)|feet in frame|below (?:both |the )?(?:feet|boots|shoes)",))
+_HELD = re.compile(r"\b(?:hält|halten|umklammert|greift|hold(?:s|ing)?|clutch(?:es|ing)?|grips?|gripping)\b")
+_PROPS = {"schlüssel": "key", "buch": "book", "brief": "letter", "schirm": "umbrella",
+          "laterne": "lantern", "schwert": "sword", "blume": "flower", "kugel": "orb", "stab": "staff"}
+
+
+def _strong_emotion(text):
+    fear, anger = bool(_INTENSE_FEAR.search(text)), bool(_INTENSE_ANGER.search(text))
+    if fear != anger:
+        return "fear" if fear else "anger"
+
+
+def _held_object(pos, text, action):
+    # Bind qualifiers only to a single, identified object of the holding verb.
+    # Ignore later props and outfit colors outside the object phrase.
+    tail = re.split(r",|\b(?:and|und|while|während|wearing|trägt)\b", text[action.end():], maxsplit=1)[0]
+    objects = [m for m in re.finditer(r"\w+", tail) if m[0] in _PROPS or m[0] in _PROPS.values()]
+    hands = re.search(r"\b(?:beiden? händen|both hands)\b", text)
+    if len(objects) != 1 and not hands:
+        return
+    phrase, noun = "holding", ""
+    tests = [r"hold\w*|clutch\w*|grip\w*|grasp\w*|cradl\w*|clasp\w*|press\w*"]
+    if len(objects) == 1:
+        match, = objects
+        noun = _PROPS.get(match[0], match[0])
+        before = tail[:match.start()]
+        if re.search(r"\b(?:two|several|zwei|mehrere|\d+)\b", before) or re.match(
+                r"\s+(?:role|part|position|ingredient|factor|element|to success)\b", tail[match.end():]):
+            return
+        modifiers = []
+        if re.search(r"\b(?:gross\w*|large|big)\b", before):
+            modifiers.append("large")
+            tests.append(r"large|big|oversized|huge")
+        if re.search(r"\b(?:gold|golden\w*)\b", before):
+            modifiers.append("golden")
+            tests.append(r"gold(?:en)?")
+        obj = " ".join([*modifiers, noun])
+        phrase += (" an " if obj[0] in "aeiou" else " a ") + obj
+        tests.append(noun)
+    else:
+        phrase += " the requested object"
+    if hands:
+        phrase += " with both hands"
+        tests.append(r"(?:both|two)(?: of)?(?: her| his| their)? hands|two-handed")
+    if re.search(r"\b(?:vor|an)\s+(?:der|die|ihrer?|seiner?) brust\b|\b(?:to|against|before) (?:her|his|their) chest\b", text):
+        phrase += " at chest level"
+        tests.append(r"chest|breast|sternum")
+    yield Cue(pos, phrase, tuple(tests), noun if hands else "")
+
+
+def written_cues(instruction):
+    """Short English cues for explicit requests. Never derive new requirements from references."""
+    plain = target_clause(instruction, None)
+    if _midnight(plain):
+        yield Cue(None, "midnight", ("midnight",))
+    if wants_full_body(instruction) or _FULL.search(_NEGATIVE.sub(" ", plain)):
+        yield _FRAMING
+    for pos, part in placed_clauses(instruction):
+        text = _NEGATIVE.sub(" ", part)
+        if _CROUCH.search(text):
+            yield Cue(pos, "crouching low", (r"crouch\w*|squat\w*",))
+        if _EARS.search(text):
+            yield Cue(pos, "pointed ears", (r"(?:pointed|pointy|tapered)[ -]ears?",))
+        emotion = _strong_emotion(text)
+        if emotion == "fear":
+            yield Cue(pos, "intense fear", (r"(?:intense|strong|great|overwhelming|sheer|deep) fear|"
+                                            r"terrified|terrifying|terror|panic\w*|petrified",))
+        if emotion == "anger":
+            yield Cue(pos, "intense anger", (r"(?:intense|strong|great|overwhelming|sheer) anger|"
+                                             r"furious\w*|fury|enraged|rage|livid",))
+        if re.search(r"\b(?:zeigefinger|index finger)\b", text) and re.search(r"\b(?:zeigt|point(?:s|ing)?)\b", text):
+            yield Cue(pos, "pointing with an index finger", (r"point(?:s|ing)?|(?:index |fore)?finger",))
+        if action := _HELD.search(text):
+            yield from _held_object(pos, text, action)
+
+
+_HOCK_VERBS = {"hock": "crouch", "hocks": "crouches", "hockt": "crouches",
+               "hocking": "crouching", "hocked": "crouched"}
+_BAD_EARS = re.compile(r"\b(?:spit|spitze[nmrs]?|spitz)[ -](?:ears?|ohren)\b", re.I)
+_BAD_CROUCH = re.compile(r"\b(?:hocks?|hockt|hocking|hocked)\b", re.I)
+_NOTE_TAIL = re.compile(r"(?<=[.!?])\s+scene:\s*[^.!?\n]*?[,;]\s*scene:\s*[^.!?\n]+[.!?]?$", re.I)
+
+
+def _outside_literals(text, fix):
+    start = 0
+    parts = []
+    for literal in _LITERAL.finditer(text):
+        parts.extend((fix(text[start:literal.start()]), literal[0]))
+        start = literal.end()
+    return "".join(parts) + fix(text[start:])
+
+
+def clean_translation(text, instruction):
+    """Repair known false friends only if requested. Leave lettering and artist handles intact."""
+    source = target_clause(instruction, None)
+    if "scene:" not in source and "scene:" in text.casefold():
+        # A copied list of assignments must not count as a visible detail.
+        tail = _NOTE_TAIL.search(text)
+        if tail and not any(m.end() > tail.start() for m in _LITERAL.finditer(text)):
+            text = text[:tail.start()]
+    positive = _NEGATIVE.sub(" ", source)
+    ears, crouch = _EARS.search(positive), _CROUCH.search(positive)
+    midnight = _midnight(source)
+    if not (ears or crouch or midnight):
+        return text
+
+    def fix(part):
+        if crouch:
+            part = _BAD_CROUCH.sub(lambda m: _HOCK_VERBS[m[0].lower()], part)
+            part = re.sub(r"\b(crouch(?:ed|es|ing)?) in the (left|right)\b", r"\1 on the \2", part)
+        if ears:
+            part = _BAD_EARS.sub("pointed ears", part)
+        if midnight:
+            part = _NIGHT.sub("midnight", part)
+        return part
+
+    return _outside_literals(text, fix)
+
+
+def caption_sections(prompt):
+    """Split only distinct figure descriptions, never a left hand or a pointing direction."""
+    plain = _LITERAL.sub(lambda m: " " * len(m[0]), prompt)
+    sides = list(re.finditer(
+        r"\b(?:(?:on|at|to) the |(?:standing|positioned|crouching) |(?=(?:left|right) figure is\b)|"
+        r"(?<=[;.])\s*the (?=(?:left|right) figure\b))"
+        r"(left|right)\b(?!\s+(?:hand|arm|eye|leg|of)\b)", plain, re.I))
+    # "points a finger at the right figure" is an object, not a second introduction.
+    sides = [m for m in sides if not re.search(
+        r"\b(?:finger|points?|towards?(?: the (?:woman|man|figure))?)\s+$", plain[:m.start()], re.I)]
+    if len(sides) != 2 or sides[0][1].lower() == sides[1][1].lower():
+        return {}
+    between = plain[sides[0].end():sides[1].start()]
+    # A position can follow the description. Prefer a new clause immediately before
+    # "on the right" over an earlier "while pointing" belonging to the first person.
+    boundaries = list(re.finditer(r"[.!?;](?:\s+|$)|\b(?:while|whereas)\s+(?=(?:a|an|the|one)\b|$)", between, re.I))
+    if not boundaries:
+        return {}
+    split = sides[0].end() + boundaries[-1].end()
+    return {sides[0][1].lower(): prompt[:split], sides[1][1].lower(): prompt[split:]}
+
+
+def _restore_grip(text, cue):
+    """Complete an existing grip only when the object and hand usage are unambiguous."""
+    plain = _LITERAL.sub(" ", text).casefold()
+    if len(re.findall(rf"\b{cue.prop}\b", plain)) != 1 or re.search(r"\bhand\b", plain):
+        return text
+    pattern = (rf"\b(?:holds?|holding|clutches|clutching|grips?|gripping) (?:an?|the) "
+               rf"(?:[\w-]+ ){{0,4}}{cue.prop}\b")
+    if not re.search(r"\bhands\b", plain):
+        pattern += r"(?: (?:pressed|tightly))? (?:against|to|before|in front of) (?:her|his|their) chest\b"
+        addition = " with both hands"
+    elif cue.phrase.endswith("at chest level") and not re.search(r"\b(?:chest|breast|sternum)\b", plain):
+        pattern += r" (?:in|with) both hands(?=[.,;]|$)"
+        addition = " at chest level"
+    else:
+        return text
+    return _outside_literals(text, lambda part: re.sub(pattern, lambda m: m[0] + addition, part, flags=re.I))
+
+
+def _restore_actor(text, subject, cues):
+    """Keep edits within one identified figure. Do not combine incompatible poses."""
+    emotion = _strong_emotion(subject)
+    plain = _LITERAL.sub(" ", text).casefold()
+    crouch = _CROUCH.search(subject) and not re.search(
+        r"\b(?:crouch\w*|squat\w*|stand\w*|sitting|sits?|seated|kneel\w*|lying|walk\w*|running)\b", plain)
+
+    def fix(part):
+        if emotion:
+            terms = "fear|worry|concern|sadness|distress" if emotion == "fear" else "anger|annoyance|irritation"
+            part = re.sub(rf"\b(a )?(?:subtle|clear|mild|slight) (?:{terms})\b",
+                          lambda m: ("an " if m[1] else "") + "intense " + emotion, part, flags=re.I)
+            part = re.sub(rf"\b(showing|displaying|exhibiting|reacting with|recoiling in|scowling in) "
+                          rf"(?:{terms})\b", rf"\1 intense {emotion}", part, flags=re.I)
+        if crouch:
+            part = re.sub(r"\b(on the (?:left|right),? )an? ", r"\1a crouching ", part, count=1, flags=re.I)
+        if _EARS.search(subject) and not re.search(r"\bears?\b", plain) and len(re.findall(r"\belf\b", plain)) == 1:
+            part = re.sub(r"\b(elf)\b(?!['’])( with\b)?",
+                          lambda m: m[1] + " with pointed ears" + (" and" if m[2] else ""),
+                          part, count=1, flags=re.I)
+        return part
+
+    text = _outside_literals(text, fix)
+    for cue in cues:
+        if cue.prop and not cue.present(text):
+            text = _restore_grip(text, cue)
+    return text
+
+
+def restore_omissions(fields, instruction, cues):
+    """After the advisory retry, supply only unambiguous omissions in unrestricted prose."""
+    whole = _FULL.search(_NEGATIVE.sub(" ", target_clause(instruction, None)))
+    sections = caption_sections(fields.get("prompt", ""))
+    for pos in ("left", "right"):
+        local = [c for c in cues if c.position == pos]
+        if local:
+            subject = _NEGATIVE.sub(" ", target_clause(instruction, pos))
+            if pos in sections:
+                sections[pos] = _restore_actor(sections[pos], subject, local)
+            if pos in fields:
+                fields[pos] = _restore_actor(fields[pos], subject, local)
+    if sections:
+        fields["prompt"] = "".join(sections.values())
+    for primary in ("prompt", "word_salad"):
+        if primary not in fields:
+            continue
+        combined = fields[primary] if primary == "prompt" else "\n".join(v for k, v in fields.items() if k != "prompt")
+        plain = _LITERAL.sub(" ", combined).casefold()
+        for cue in cues:
+            pos = cue.position
+            key = pos if primary == "word_salad" and pos else primary
+            if not fields.get(key) or cue.present(combined):
+                continue
+            if cue == _FRAMING and whole and not re.search(
+                    r"\b(?:close[ -]?up|cropped|waist[ -]up|upper body|out of frame)\b", plain):
+                sentence = "The full-body view shows the figures from head to toe."
+            elif cue.prop and pos in ("left", "right") and not re.search(
+                    rf"\b(?:{cue.prop}s?|empty[ -]handed|empty hands|hands (?:are )?empty)\b", plain):
+                if primary == "prompt" and not re.search(rf"\b{pos}\b", plain):
+                    continue
+                sentence = f"The {pos} figure is {cue.phrase}."
+            else:
+                continue
+            stop = "" if fields[key].endswith((".", "!", "?")) else "."
+            fields[key] += f"{stop} {sentence}"
