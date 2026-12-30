@@ -1,10 +1,10 @@
-# Node-Katalog: Oneko 0.10.0
+# Node-Katalog: Oneko 0.11.0
 
-Der aktuelle Quellstand enthält 52 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
+Der aktuelle Quellstand enthält 53 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
 ## Modellkompatibilität aller Nodes
 
-Die Übersicht beschreibt die Eingabeverträge des aktuellen Quellstands mit ComfyUI 0.46.0. Die CPU-Prüfung deckt Registrierung, Schnittstellen und ausgewählte Core-Pfade ab. GPU-Läufe mit echten Modellgewichten sind für die jeweils genannten Workflows belegt. [Validierungsprotokoll](VALIDIERUNG.md)
+Die Übersicht beschreibt die Eingabeverträge des aktuellen Quellstands mit ComfyUI 0.50.0. Die CPU-Prüfung deckt Registrierung, Schnittstellen und ausgewählte Core-Pfade ab. GPU-Läufe mit echten Modellgewichten sind für die jeweils genannten Workflows belegt. [Validierungsprotokoll](VALIDIERUNG.md)
 
 ### Loader, Conditioning und Regionen
 
@@ -17,6 +17,7 @@ Die Übersicht beschreibt die Eingabeverträge des aktuellen Quellstands mit Com
 | Conditioning Analyzer, Conditioning Adjust | Analyzer untersucht `CONDITIONING` und gibt es weiter. Adjust bietet Profile für SD 1.5, SDXL-CLIP, T5 und MOSS-Image. Bei aktivem MOSS-Adjust muss das Conditioning gültige Oneko-Markierungen für die Nutzertextpositionen tragen. Für andere Encoder verwendet `auto` eine Heuristik. |
 | Conditioning Token Randomize | Mischt Float-Tokenvektoren aus einem `CONDITIONING` mit Zufallsvektoren. Bei Anima wirkt es auf den Qwen-Stream. Bei MOSS-Image unterstützt es geschützte Nutzertextpositionen aus Oneko-Encodern. |
 | Regional Prompt Encoder | Kodiert die Regionen über den angeschlossenen Core-kompatiblen Textencoder. |
+| Ollama Regional Conditioning | Erkennt Anima, Krea 2, MOSS-Image und SDXL am Textencoder. [Pony V6 und Illustrious XL](../examples/README.md#zielmodell) sind manuell wählbar. „Zwei Motive“ trennt die gemeinsame Handlung von Aussehen und Zubehör. Fest zugeordnete Kleidungsreferenzen sichern erkannte Kleidungsstücke und Accessoires im jeweiligen Regionaltext. [Mimik absichern](../examples/README.md#mimik-absichern) übernimmt Gesichtsausdrücke für Anima, Krea 2 und MOSS in die Szene und den Kopftext. Unterstützt Haupt- und Detailmasken, drei Stärkestufen und [Stilreferenzen](../examples/README.md#stilreferenz). [CLIP Sculpt](../examples/README.md#clip-sculpt-in-der-regionalen-node) lässt sich positiv und negativ getrennt regeln. [Anleitung und Workflow](../examples/README.md#ollama-regional-conditioning) |
 | Regional Rect Masks, Split Masks | Erzeugen 2D-Masken aus der Bildgröße und den Regionskoordinaten, unabhängig vom Modell. |
 | Native Regional Rect Conditioning, Native Regional Split Conditioning | Verwenden Core-Masken mit bereits passendem `CONDITIONING`. Für `mask bounds` bei 5D-Latents wie Anima ist eine separate Korrektur im ComfyUI-Core erforderlich. Ohne diese Korrektur bei 5D-Latents `set_cond_area=default` verwenden. |
 
@@ -49,10 +50,10 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 | Nodes | Voraussetzungen und Modellbeispiele |
 |---|---|
 | Ollama Prompt Refiner | Verwendet ein Ollama-Textmodell und gibt Strings aus. Die Zielprofile für Pony V6/V7, Illustrious, Anima, MOSS-Image, Krea 2, Z-Image und Wan 2.2 steuern das Promptformat. |
-| Ollama Hero Portrait | Verarbeitet XML/TXT oder eingegebenen Text mit einem Ollama-Textmodell. Das Ergebnis kann an den Encoder des gewünschten Bildmodells weitergegeben werden. |
+| Ollama Hero Portrait | Erstellt Porträt-Prompts aus Helden-XML oder Text. Mit einem Ollama-Vision-Modell kannst du Pose, Hintergrund, Mimik und Kleidung einzeln aus Bildern übernehmen. [Workflow mit vier Vorlagen](../examples/oneko_ollama_hero_references.json) |
 | Ollama Video Prompt Refiner | Verwendet ein Ollama-Textmodell und formatiert Text-Prompts für MiniMax H3 oder Wan 2.2. |
 | Ollama Vision Captioner | Benötigt ein `IMAGE` und ein Ollama-Modell mit Bildunterstützung. Bei einem Batch beschreibt die Node das erste Bild. |
-| Ollama Reference Prompt | Liefert einen englischen Prompt, sechs Präprompt-Texte für den Refiner oder beides. Wähle Rolle und Position pro Bild. **Gesichtsausdruck** übernimmt natürliche und überzeichnete Mimik einschließlich Augenformen, Schmollbacken und Anime-Symbolen pro Figur. **Hintergrund** berücksichtigt Tageszeit und markante Details. **Style** trennt die Technik von der Handlung. Die Node prüft Vorgaben zu Körperhaltung, Gegenständen und Bildausschnitt. Die Präprompt-Füllung lässt unbelegte Bereiche leer oder ergänzt sie passend zur Szene. Detailgrad, `temperature` (1.0), `top_p` (0.95) und `top_k` (64) sind einstellbar. [Rollen und Verkabelung](../examples/README.md#ollama-reference-prompt) |
+| Ollama Reference Prompt | Liefert einen englischen Prompt, sechs Präprompt-Texte für den Refiner oder beides. Wähle Rolle und Position pro Bild. **Gesichtsausdruck** übernimmt natürliche und überzeichnete Mimik einschließlich Augenformen, Schmollbacken und Anime-Symbolen pro Figur. **Hintergrund** berücksichtigt Tageszeit und markante Details. [Style](../examples/README.md#stilreferenz) trennt Bildmedium, Zeichentechnik, Ornamentik und Formensprache. Die Node prüft Vorgaben zu Körperhaltung, Gegenständen und Bildausschnitt. Die Präprompt-Füllung lässt unbelegte Bereiche leer oder ergänzt sie passend zur Szene. Detailgrad, `temperature` (1.0), `top_p` (0.95) und `top_k` (64) sind einstellbar. [Rollen und Verkabelung](../examples/README.md#ollama-reference-prompt) |
 | MiniMax H3 Prompt Builder, Random Vocab String List, Multi Vocab String List | Setzen lokale Texte und Vokabular zusammen. Beim H3-Builder folgt die Ausgabe dem H3-Promptformat. |
 | Wan 2.2 Video Settings, Wan 2.2 Run Manifest, Wan 2.2 Continuation Plan, Wan 2.2 Continuation Record, Wan 2.2 Continuation Manifest | Erzeugen Einstellungen und Metadaten für TI2V-/Fortsetzungsworkflows anhand von Auflösung, Länge und Iterationen. Die eigentliche Generierung erfolgt in den nachgeschalteten Nodes. |
 | Wan 2.2 TI2V Latent | Erzeugt das Video-Latent für **Wan 2.2 TI2V-5B** mit 48 Kanälen, räumlichem Faktor 16 und zeitlichem Faktor 4. I2V benötigt ein Eingabebild und die passende Wan-2.2-VAE. |
@@ -88,13 +89,17 @@ Bei automatischem Modellwechsel begrenzt `control_filter_list` auch die Modellau
 
 Der **Ollama Prompt Refiner** bietet für `moss_image` eine englische Szenenbeschreibung, geordnete Tags und ein experimentelles JSON-Layout. Im Standardmodus beginnt `positive` mit Stil und Bildaufbau. Es folgen die einzelnen Motive, ihre räumlichen Beziehungen und das Licht. `moss_negative=guide` ergänzt auf Wunsch die Empfehlung für MOSS-Image-Base. Das Profil `anima` kombiniert eine kurze Tagzeile mit einer englischen Beschreibung. [Bedienung und Beispiele](../examples/README.md#moss-ollama-prompt-refiner).
 
-Der **Ollama Hero Portrait** erzeugt aus einem Helden-Software-XML oder einer Textbeschreibung einen Porträt-Prompt. Pose und Hintergrund haben eigene Textfelder; Bildausschnitt, Ansicht, Stil, Ausdruck, Licht und Ausrüstungsumfang werden per Menü gewählt. Ollama übersetzt einzelne Angaben und wählt vorhandene Inventareinträge; die Node setzt den Prompt mit den vorgegebenen Bildmerkmalen zusammen. Pflichtangaben und Inventarverweise werden geprüft, Amaunir und Firnelfen erhalten eine knappe visuelle Spezieserklärung. Die Übersetzungsgenauigkeit bleibt modellabhängig. `document_text` hat Vorrang vor `document_path`; bei mehreren Helden wählt `hero_name` den Eintrag. Änderungen am Dateiinhalt lösen eine neue Ausführung aus. Der fünfte Ausgang `filename_hero_name` liefert den dateitauglichen Namen des eingelesenen Helden; mit `filename_modelname` des Bildmodell-Loaders lässt er sich zum Speicherpräfix kombinieren. Die bisherigen vier Ausgänge, Eingabefelder sowie der gemeinsame Ollama-Transport und dessen Entladefunktion bleiben erhalten. [Bedienung und Beispiel](../examples/README.md#ollama-hero-portrait).
+**Ollama Hero Portrait** erzeugt aus einer Helden-Software-XML oder einer Textbeschreibung einen Porträt-Prompt. Die vier optionalen Bildeingänge nutzen dieselbe Analyse wie **Ollama Reference Prompt**. Ein Bild ersetzt jeweils den Text für Pose oder Hintergrund, die gewählte Mimik oder die Inventarkleidung. Die übrigen Angaben stammen weiterhin vom Helden und aus den Menüs für Bildausschnitt, Ansicht, Stil, Licht und Ausrüstung. Ohne Bild genügt ein Ollama-Textmodell. [Bedienung und Beispiele](../examples/README.md#ollama-hero-portrait)
 
-**Ausführlichkeit** steuert knappe oder ausführliche Beschreibungen vorhandener Fakten. **Begriffserklärungen** ergänzt ein kleines geprüftes Wörterbuch für aventurische Begriffe mit eigenen Zeilen `Begriff = Beschreibung`. Die Originaldaten und Dateinamen bleiben unverändert; verwendete Auflösungen erscheinen im Bericht. Der Standard ist **Ausführlich**. Alle bisherigen Widgetpositionen bleiben erhalten.
+Ollama übersetzt einzelne Angaben und wählt vorhandene Inventareinträge. Die Node prüft Pflichtangaben und Inventarverweise und ergänzt bei Amaunir und Firnelfen eine knappe visuelle Spezieserklärung. Die Übersetzungsgenauigkeit bleibt modellabhängig. `document_text` hat Vorrang vor `document_path`. Bei mehreren Helden wählt `hero_name` den Eintrag. Änderungen am Dateiinhalt lösen eine neue Ausführung aus. Der fünfte Ausgang `filename_hero_name` liefert den dateitauglichen Namen des eingelesenen Helden. Mit `filename_modelname` des Bildmodell-Loaders lässt er sich zum Speicherpräfix kombinieren.
+
+Unter [**Promptform**](../examples/README.md#promptformen-für-heldenporträts) stehen zusätzlich zu natürlicher Sprache, Tags und den beiden Krea-2-Varianten **Anima** und **MOSS-Image** zur Wahl. Anima setzt eine englische Tagzeile vor den Text. MOSS-Image beschreibt zunächst Stil und Bildaufbau, dann die Figur und zuletzt die Umgebung. Beide Formate übernehmen die gewählte Promptsprache für den Beschreibungstext.
+
+**Ausführlichkeit** steuert knappe oder ausführliche Beschreibungen vorhandener Fakten. **Begriffserklärungen** ergänzt ein kleines geprüftes Wörterbuch für aventurische Begriffe mit eigenen Zeilen `Begriff = Beschreibung`. Die Originaldaten und Dateinamen bleiben unverändert und verwendete Auflösungen erscheinen im Bericht. Der Standard ist **Ausführlich**. Alle bisherigen Widgetpositionen bleiben erhalten.
 
 Die Zahlenprüfung akzeptiert Dezimalpunkt und Dezimalkomma. Übersetzungen sind für die ausgewählten Inventareinträge erforderlich. Fehlt für einen ausgewählten Eintrag nach der einmaligen Reparatur weiterhin eine brauchbare Übersetzung, verwendet die Node eine vorhandene feste Übersetzung oder die unveränderte Quellbezeichnung. Sie nennt die Inventar-ID im `report`. Ungültige Quelldokumente und Pflichtangaben, die auch die Reparatur nicht behebt, lösen weiterhin einen Fehler aus.
 
-Bei **Krea 2 Turbo** und **Krea 2 RAW** beginnt der Porträt-Prompt mit der Figur. Bei den übrigen Promptformen steht die Stilvorgabe am Promptanfang. **Fantasy-Illustration** beschreibt eine malerische Fantasy-Buchillustration mit Pinselstruktur und speziesgerechten Proportionen. **Anime**, **Comic** und **Eigene Vorgabe** werden nicht durch pauschale Anime-Ausschlüsse beschränkt. Die sichtbare Stilwirkung bleibt vom Bildmodell und der nachgeschalteten Pipeline abhängig.
+Bei **Krea 2 Turbo** und **Krea 2 RAW** beginnt der Porträt-Prompt mit der Figur. **Fantasy-Illustration** beschreibt eine malerische Fantasy-Buchillustration mit Pinselstruktur und speziesgerechten Proportionen. **Anime**, **Comic** und **Eigene Vorgabe** werden nicht durch pauschale Anime-Ausschlüsse beschränkt. Die sichtbare Stilwirkung bleibt vom Bildmodell und der nachgeschalteten Pipeline abhängig.
 
 ### Krea 2 mit Ollama
 
@@ -164,6 +169,7 @@ Regional Rect und Split verwenden native Core-Masken. Lücken bleiben frei, Übe
 
 | Node-ID | Anzeigename | Ausgänge |
 |---|---|---|
+| `OnekoOllamaRegionalConditioning` | [Ollama Regional Conditioning (Oneko)](../nodes/ollama_regional_conditioning.py) | `CONDITIONING, CONDITIONING, MASK, MASK, STRING, STRING, STRING, STRING` |
 | `OnekoRegionalPromptEncoder` | [Regional Prompt Encoder (Oneko)](../nodes/regional_prompt_encoder.py) | `CONDITIONING, CONDITIONING, CONDITIONING, CONDITIONING, CONDITIONING, STRING, STRING, STRING, STRING, STRING` |
 | `OnekoRegionalSculptPromptEncoder` | [Regional Sculpt Prompt Encoder (Oneko)](../nodes/regional_sculpt_prompt_encoder.py) | `CONDITIONING, CONDITIONING, CONDITIONING, CONDITIONING, CONDITIONING, STRING, STRING, STRING, STRING, STRING, STRING` |
 

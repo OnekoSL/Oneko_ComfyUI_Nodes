@@ -1,4 +1,4 @@
-import { settingHelp } from "./ollama_reference_help.mjs?v=2";
+import { settingHelp } from "./ollama_reference_help.mjs?v=3";
 
 const oldPeople = new Map([
     ["Person links", "Links"], ["Person mittig", "Mitte"], ["Person rechts", "Rechts"],
@@ -15,8 +15,8 @@ const roleHelp = new Map([
         "Auch leuchtende Pilze am vorderen Wegrand gehören zum Wald. Personen aus der Vorlage bleiben außen vor.",
     ]],
     ["Style", [
-        "Ollama beschreibt die Technik der Vorlage, etwa Konturen, Schattierung, Glanzlichter oder Filmkorn.",
-        "Automatisch gilt für das ganze Bild. Ein angehängter Kunststil soll keine Handlung auslösen. Eine feste Position begrenzt den Stil auf diesen Bereich.",
+        "Bildmedium und Zeichentechnik sind voreingestellt. Ornamentik und Formensprache kannst du getrennt zuschalten. Sind alle vier Schalter aus, bleibt der Stilname.",
+        "Wähle Automatisch für das ganze Bild oder eine feste Position für einen Bereich. Die Handlung kommt aus der Szene. Für vorgegebene Frisuren lass die Formensprache aus.",
     ]],
     ["Szene", [
         "Schauplatz, Handlung und räumliche Beziehungen zwischen den Beteiligten.",
@@ -107,6 +107,10 @@ function helpFor(node, name, value) {
         return role && [value, ...role];
     }
     const key = /^references\.position_\d+$/.test(name) ? "position" : name;
+    if (key === "position" && (value === "Region 1" || value === "Region 2")) {
+        return [value, value === "Region 1" ? "Links oder oben, je nach Aufteilung." : "Rechts oder unten, je nach Aufteilung.",
+            "Die Zuordnung wechselt mit der Aufteilung. Wähle dieselbe Region für zusammengehörige Referenzen."];
+    }
     return settingHelp(key, value, field => node?.widgets.find(w => w.name === field)?.value);
 }
 
@@ -160,7 +164,8 @@ function menuOwner(menu, graph) {
     if (menu.matches(".litecontextmenu")) return canvasMenus.get(menu);
     if (!menu.id) return;
     const button = menu.ownerDocument.querySelector(
-        `[data-node-type="OnekoOllamaReferencePrompt"] [role=combobox][aria-controls="${CSS.escape(menu.id)}"]`
+        `:is([data-node-type="OnekoOllamaReferencePrompt"],[data-node-type="OnekoOllamaRegionalConditioning"]) ` +
+        `[role=combobox][aria-controls="${CSS.escape(menu.id)}"]`
     );
     if (!button) return;
     const id = button.closest("[data-node-id]")?.dataset.nodeId;
@@ -256,7 +261,22 @@ export function migrateReferenceInputs(data, outputs) {
 }
 
 // DynamicCombo may use the internal field names even when the schema supplies a display name.
+function labelSculpt(node) {
+    const selector = node.widgets.find(widget => widget.name === "sculpt");
+    if (!selector) return;
+    selector.label = "CLIP Sculpt";
+    const spec = node.comfyDynamic?.dynamicCombo?.sculpt?.inputSpec?.[1];
+    const fields = spec?.options?.find(option => option.key === selector.value)?.inputs?.optional;
+    if (!fields) return;
+    for (const widget of node.widgets) {
+        if (!widget.name?.startsWith("sculpt.")) continue;
+        const label = fields[widget.name.slice(7)]?.[1]?.display_name;
+        if (label) widget.label = label;
+    }
+}
+
 function labelReferences(node, restoreRoles = false) {
+    labelSculpt(node);
     for (const input of node.inputs ?? []) {
         const image = /^references\.image_(\d+)$/.exec(input.name);
         if (image) input.label = `Bild ${image[1]}`;
@@ -281,9 +301,21 @@ function labelReferences(node, restoreRoles = false) {
 export function preserveReferenceRoles(node, configuringGraph) {
     const count = node.widgets?.find(widget => widget.name === "references");
     if (!count) return;
+    const sculpt = node.widgets.find(widget => widget.name === "sculpt");
+    if (sculpt) {
+        const onChange = sculpt.callback;
+        sculpt.callback = function (...args) {
+            const result = onChange?.apply(this, args);
+            labelSculpt(node);
+            return result;
+        };
+    }
     // Leave room for the scene and the long Ollama tag on newly added nodes.
     if (!configuringGraph() && node.size && node.setSize) {
-        node.setSize([Math.max(node.size[0], 640), Math.max(node.size[1], 690)]);
+        const base = node.widgets.some(widget => widget.name === "orientation") ? 1004 : 690;
+        const height = base + 24 * node.widgets.filter(widget => widget.name?.startsWith("style_") ||
+            widget.name === "sculpt" || widget.name?.startsWith("sculpt.")).length;
+        node.setSize([Math.max(node.size[0], 640), Math.max(node.size[1], height)]);
     }
     labelReferences(node);
     const connectionsChanged = node.onConnectionsChange;
@@ -329,12 +361,21 @@ export function preserveReferenceRoles(node, configuringGraph) {
             }
             // Keep the existing writing space when adding or removing pairs of dropdowns.
             const extraHeight = node.computeSize && node.size && node.size[1] - node.computeSize()[1];
-            const roles = new Map(node.widgets
-                .filter(widget => /^references\.(role|position)_\d+$/.test(widget.name))
+            const settings = new Map(node.widgets
+                .filter(widget => /^references\.(role|position)_\d+$/.test(widget.name) ||
+                    widget.name?.startsWith("style_") || widget.name === "target_profile" ||
+                    widget.name === "sculpt" || widget.name?.startsWith("sculpt."))
                 .map(widget => [widget.name, widget.value]));
             value.set.call(this, next);
+            const mode = node.widgets.find(widget => widget.name === "sculpt");
+            if (mode && settings.has("sculpt") && mode.value !== settings.get("sculpt")) {
+                mode.value = settings.get("sculpt");
+            }
+            settings.delete("sculpt");
             for (const widget of node.widgets) {
-                if (roles.has(widget.name)) widget.value = roles.get(widget.name);
+                if (settings.has(widget.name) && widget.value !== settings.get(widget.name)) {
+                    widget.value = settings.get(widget.name);
+                }
             }
             labelReferences(node, true);
             if (Number.isFinite(extraHeight) && node.setSize) {

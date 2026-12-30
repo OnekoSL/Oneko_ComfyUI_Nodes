@@ -296,7 +296,8 @@ def test_truncated_or_malformed_prompt_is_rejected(monkeypatch, answer):
 
 def test_truncated_visual_answer_retries_with_room_for_reasoning(monkeypatch):
     attempts = []
-    def post(url, payload):
+    def post(url, payload, timeout_seconds):
+        assert timeout_seconds == ref.TIMEOUT_SECONDS
         attempts.append(payload["options"].copy())
         if len(attempts) == 1:
             return {"done": True, "done_reason": "length", "prompt_eval_count": 420, "message": {"content": ""}}
@@ -429,7 +430,9 @@ def test_krea2_global_style_keeps_technique_separate_from_scene(offline, mode):
         'Ein Fahrrad am Schild "WALD_07". fluid pour painting', "vision", "krea2", refs,
         output_mode=mode, detail_level="Automatisch").result
     analysis, synthesis = (call.args[1] for call in offline.call_args_list)
-    assert set(analysis["format"]["properties"]) == set(technique)
+    # A server returning the older two-field response must still work with the new request.
+    assert set(analysis["format"]["properties"]) == {
+        "source_only", "style_label", "medium", "technique", "ornaments", "shape_language"}
     assert "Fahrrad" not in analysis["messages"][0]["content"]
     content = synthesis["messages"][-1]["content"]
     styles, _ = json.JSONDecoder().raw_decode(content.split("Global style:\n")[1])
@@ -929,6 +932,135 @@ def test_style_suffix_does_not_consume_an_explicit_action_or_lettering():
     text = 'A woman pours water into a bowl. fluid pour painting vivid colors'
     assert ref._separate_rendering(text, False) == ('A woman pours water into a bowl.',
                                                     ['fluid pour painting', 'vivid colors'])
+
+
+STYLE = dict(source_only="red hair, armor, sailboat", style_label="Art Nouveau illustration",
+             medium="ink on textured paper, floral vines", technique="gold outlines, soft gradients",
+             ornaments="ornate border", shape_language="curved forms, long red hair, exaggerated eyes")
+
+
+@pytest.mark.parametrize("profile", ["anima", "krea2", "moss_image"])
+@pytest.mark.parametrize("mode", ref.OUTPUT_MODES)
+def test_style_is_added_once_to_each_active_output_without_sending_the_subject_to_the_writer(offline, profile, mode):
+    refs = dict(image_1=image(1), role_1="Style")
+    scene = 'A bicycle beside a sign reading "WALD_07".'
+    anchor = "Art Nouveau illustration. Ink on textured paper. Gold outlines, soft gradients."
+    answer = {} if mode == "Präprompt" else {"prompt": scene}
+    if mode != "Prompt":
+        answer.update(_notes(word_salad=scene, style_anchor="added by an incompatible server", left="", right=""))
+    offline.side_effect = [_response(STYLE), _response(answer)]
+    out = ref.OnekoOllamaReferencePrompt.execute('Fahrrad am Schild "WALD_07". fluid pour painting',
+                                                "vision", profile, refs, output_mode=mode, seed=193)
+    assert offline.call_count == 2
+    observation, writer = (call.args[1] for call in offline.call_args_list)
+    assert observation["options"]["seed"] == writer["options"]["seed"] == 193
+    request = writer["messages"][-1]
+    assert "images" not in request and "Fahrrad" in request["content"]
+    for word in ("sailboat", "gold outlines", "floral", "long red hair", "fluid pour painting"):
+        assert word not in request["content"]
+    prompt, content, style, *areas = out.result
+    if mode == "Präprompt":
+        assert isinstance(prompt, ExecutionBlocker)
+    else:
+        assert prompt == anchor + " " + scene
+    if mode == "Prompt":
+        assert all(isinstance(v, ExecutionBlocker) for v in out.result[1:])
+    else:
+        assert style == anchor and content == scene and areas == [""] * 4
+        assert writer["format"]["properties"]["style_anchor"]["enum"] == [""]
+    ref._unload_ollama_model.assert_called_once()
+
+
+@pytest.mark.parametrize("flags, expected", [
+    ({}, "Ink on textured paper. Gold outlines, soft gradients."),
+    (dict(style_medium=False, style_technique=False), ""),
+    (dict(style_medium=False, style_ornaments=True), "Gold outlines, soft gradients. Floral vines, ornate border."),
+    (dict(style_technique=False, style_shape_language=True), "Ink on textured paper. Curved forms, exaggerated eyes."),
+])
+def test_style_only_is_one_seeded_observation_with_independent_switches_and_no_invented_scene(offline, flags, expected):
+    offline.return_value = {"response": json.dumps(STYLE)}
+    out = ref.OnekoOllamaReferencePrompt.execute("", "qwen3-vl:4b", "krea2",
+                                                dict(image_1=image(0), role_1="Style"), output_mode="Beides", **flags)
+    expected = ("Art Nouveau illustration. " + expected).strip()
+    assert out.result == (expected, "", expected, "", "", "", "")
+    assert offline.call_count == 1
+    url, payload, _ = offline.call_args.args
+    assert url.endswith("/api/generate") and payload["raw"] and "[img-0]" in payload["prompt"]
+    assert len(payload["images"]) == 1
+    assert set(payload["format"]["properties"]) == set(STYLE)
+
+
+def test_style_uses_raw_qwen_with_system_message_preserves_local_scope_and_quoted_words(offline):
+    refs = dict(image_1=image(0), role_1="Style", position_1="Links")
+    caption = 'Two women beside a sign reading "A round black glasses". The woman on the left wears a round black glasses.'
+    notes = _notes(prompt=caption, word_salad=caption, style_anchor="", left="A woman.", right="Another woman.")
+    offline.side_effect = [{"response": json.dumps(reply)} for reply in (STYLE, notes)]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        'Links eine Frau, rechts eine Frau. Aufschrift "A round black glasses".', "qwen3-vl:4b", "krea2",
+        refs, output_mode="Beides", style_ornaments=True).result
+    assert "On the left, Art Nouveau" in out[0] and "ornate border" in out[0]
+    assert '"A round black glasses"' in out[0] and "wears round black glasses" in out[0]
+    assert out[3].startswith("Art Nouveau") and out[4] == notes["right"] and not out[2]
+    assert "Art Nouveau" not in out[1]
+    prompt = offline.call_args.args[1]["prompt"]
+    assert prompt.startswith("<|im_start|>system\n") and "[img-0]" not in prompt
+
+
+def test_style_retries_an_invalid_label_and_drops_source_motifs(offline):
+    reply = dict(STYLE, style_label="Art Nouveau Armor Portrait", medium="textured paper background, halftone dots",
+                 technique="shading on sailboat, metallic ink, gold filigree, large eyes")
+    offline.side_effect = [_response(dict(STYLE, style_label="")), _response(reply)]
+    result = ref.OnekoOllamaReferencePrompt.execute("", "vision", "moss_image",
+                                                   dict(image_1=image(1), role_1="Style")).result
+    assert result[0] == "Art Nouveau illustration. Textured paper. Halftone dots, metallic ink."
+    assert offline.call_count == 2
+    ref._unload_ollama_model.assert_called_once()
+
+
+def test_one_sentence_style_uses_only_selected_observations_without_an_extra_prefix(offline):
+    caption = "An ink illustration with gold outlines depicts an apple."
+    offline.side_effect = [_response(STYLE), _response(dict(prompt=caption))]
+    result = ref.OnekoOllamaReferencePrompt.execute("Ein Apfel in einem Satz", "vision", "krea2",
+                                                   dict(image_1=image(0), role_1="Style")).result
+    assert result[0] == caption
+    request = offline.call_args.args[1]["messages"][-1]["content"]
+    assert "gold outlines" in request and "curved forms" not in request and "ornate border" not in request
+
+
+def test_translation_hint_for_similarity_ignores_negative_requests_and_lettering():
+    hints = ref.scene_text.translation_hints
+    assert hints("Zwei fast identische Bäume.") == ["Translate fast identisch as nearly identical."]
+    assert hints('Ein Schild mit „fast identisch“. Die Bäume sind nicht fast identisch.') == []
+
+
+def test_repeat_limit_in_combined_output_reuses_image_and_keeps_complete_sentences(offline):
+    complete = "Two fast identical adult sisters embrace. The sister on the left wears black glasses."
+    clipped = complete + " " + "x" * (360 - len(complete) - 1)
+    summary = complete + " " + "x" * (480 - len(complete) - 1)
+    offline.side_effect = [
+        _response(STYLE), RuntimeError('HTTP 500: prediction aborted, token repeat limit reached'),
+        _response(_notes(style_anchor="", word_salad=summary)), _response({"prompt": clipped})]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        "Zwei fast identische erwachsene Schwestern umarmen sich. Links eine Brille.", "vision", "anima",
+        dict(image_1=image(0), role_1="Style"), output_mode="Beides", seed=193, detail_level="Kompakt")
+    expected = complete.replace("fast identical", "nearly identical")
+    assert out.result[0] == out.result[2] + " " + expected
+    assert out.result[1] == expected
+    assert offline.call_count == 4
+    assert [len(c.args[1]["messages"][-1].get("images", [])) for c in offline.call_args_list] == [1, 0, 0, 0]
+    assert all(c.args[1]["options"]["seed"] == 193 for c in offline.call_args_list)
+
+
+def test_vision_repeat_retries_once_but_does_not_mask_server_errors(offline):
+    refs = dict(image_1=image(0), role_1="Style")
+    offline.side_effect = [RuntimeError("token repeat limit reached"), _response(STYLE)]
+    ref.OnekoOllamaReferencePrompt.execute("", "vision", "anima", refs)
+    first, second = [c.args[1]["messages"][0] for c in offline.call_args_list]
+    assert first["images"] == second["images"] and first["content"] != second["content"]
+    offline.side_effect = [RuntimeError("model missing")]
+    with pytest.raises(RuntimeError, match="model missing"):
+        ref.OnekoOllamaReferencePrompt.execute("", "vision", "anima", refs)
+    assert offline.call_count == 3
 
 
 def test_placed_style_is_never_promoted_to_global_style():

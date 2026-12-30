@@ -9,14 +9,18 @@ from comfy_api.latest import io
 
 from . import hero_file_browser  # Registers the original-file picker route during ComfyUI startup.
 from . import krea2_prompt as krea2
+from . import ollama_reference_prompt as reference
 from .hero_document import hero_document_fingerprint, hero_filename_name, load_hero_document
-from .hero_portrait_compose import ART_STYLES, build_portrait_plan, compile_portrait
+from .hero_portrait_compose import ART_STYLES, CAPTION_PROFILES, build_portrait_plan, compile_portrait
 from .ollama_prompt_refiner import (
     DEFAULT_OLLAMA_MODEL,
     DEFAULT_OLLAMA_URL,
     OLLAMA_CONTEXT_LENGTH_CHOICES,
+    _anima_source_parts,
     _available_ollama_models,
     _extract_json_object,
+    _normalize_context_length,
+    _ollama_model_capabilities,
     _request_ollama,
     _unload_after_run,
 )
@@ -73,6 +77,18 @@ for variant in krea2.VARIANTS:
         "Subject first. Describe each supplied fact once, in natural language. Keep a single composition, "
         "exact colors, positions, equipment, markings and legible text. No headings or tags."
     )
+PROMPT_FORMATS.update({
+    "Anima": (
+        "Anima portrait. The program supplies a separate short tag line for framing and medium. "
+        "Write the portrait itself as natural prose in the selected language. Keep the hero's features, "
+        "expression, outfit and pose together. Do not generate any tags, ratings, scores or artist names."
+    ),
+    "MOSS-Image": (
+        "MOSS-Image caption. The program opens with medium, framing and viewpoint. Describe one hero, "
+        "then the setting from foreground to distance and the light. Use natural prose in the selected "
+        "language. No field labels, tags, layout coordinates or repeated introductions."
+    ),
+})
 PROMPT_DETAILS = {
     "Kompakt": "Translate each source field briefly and directly, preserving every fact. Keep simple attributes and scene descriptions concise.",
     "Ausführlich": (
@@ -91,6 +107,25 @@ PROMPT_DETAILS = {
     ),
 }
 OUTPUT_LANGUAGES = ("Englisch", "Deutsch")
+IMAGE_ROLES = {"pose": "Pose", "background": "Hintergrund", "expression": "Gesichtsausdruck", "clothing": "Kleidung"}
+# Match common garment names and compounds like Wollmantel. A Gürteltasche or Dolchscheide stays available.
+_GARMENT = re.compile(
+    r"(?:hemd|bluse|tunika|brusttuch|weste|jacke|mantel|umhang|kleid|rock|hose|kutte|kittel|wams|"
+    r"stiefel|schuhe?|sandalen?|handschuhe?|hut|mütze|kapuze|gürtel|rüstung|panzer|harnisch|helm|"
+    r"\b(?:robe|shirt|blouse|tunic|vest|jacket|coat|cloak|dress|skirt|trousers|boots?|shoes?|hat|armor|armour))\b",
+    re.IGNORECASE,
+)
+IMAGE_GUIDANCE = {
+    "pose": (
+        "Transfer the posture to a character with different equipment. Describe only body positions relative "
+        "to each other in at most 35 words. Describe raised or bent arms, hand height, head turn and gaze "
+        "without naming any object, occupation, emotion or person. Put all props in source_only."
+    ),
+    "clothing": (
+        "Use only the main figure's garments. Leave jewelry, weapons, tools, held objects, lettering, "
+        "hair and body features out of details. The other equipment comes from a separate inventory."
+    ),
+}
 RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -113,7 +148,7 @@ Longer wording is not permission to add facts: do not invent a hairstyle, hair l
 Preserve ALL information in each field, including exact age, species, eye color and hair color. Keep numeric values as digits. A decimal separator may follow the target language. Hair color is not automatically fur color. Species lore must never replace explicit document facts; a Firnelf with black hair keeps BLACK hair, not white hair. Never turn nonhuman anatomy into human anatomy.
 Do not invent facts or equipment in translations. Do not add clothing, weapons or props to identity, appearance, pose or background. Translate inventory labels literally: Dolch is a dagger, Brotbeutel is a bread bag, neither is a sword or a broom.
 Translate pose and background IN FULL even when you consider them unimportant. They are mandatory user choices, not optional inspiration. Do not replace them with 'suitable background', a white background, or commentary. additional_details is the user's explicit visual clarification; translate it in full too.
-equipment_ids selects only existing equipment_N IDs, choosing a plausible visible subset for the selected crop and equipment_mode. For a torso or full-body portrait, prioritize an appropriate listed main garment such as a shirt, dress, tunic or vest before accessories; do not select only jewelry when suitable clothing is available. Inventory does not imply every item is worn at once. No weapons/tools/bags when equipment_mode is Nur Kleidung und Schmuck; no equipment when Ohne Ausrüstung. Do not mention selected items again in other fields. For a head portrait, choose only headwear or visible jewelry, not trousers, boots, waist bags or held weapons. Animals and generic inventory labels are not compulsory portrait props.
+equipment_ids selects only existing equipment_N IDs, choosing a plausible visible subset for the selected crop and equipment_mode. If source_fields.clothing is present it defines the entire outfit. Never select inventory garments or armor in that case. Otherwise, for a torso or full-body portrait, prioritize an appropriate listed main garment such as a shirt, dress, tunic or vest before accessories; do not select only jewelry when suitable clothing is available. Inventory does not imply every item is worn at once. No weapons/tools/bags when equipment_mode is Nur Kleidung und Schmuck; no equipment when Ohne Ausrüstung. Do not mention selected items again in other fields. For a head portrait, choose only headwear or visible jewelry, not trousers, boots, waist bags or held weapons. Animals and generic inventory labels are not compulsory portrait props.
 omitted_fact_ids is normally empty. ONLY when additional_details explicitly replaces a source fact may you list that fact's ID here to prevent contradictory output. A style request is not permission to omit identity or colors. Always translate all character and brief fields, even when their IDs are listed in omitted_fact_ids. Never omit pose, background or additional_details. Explain any overridden fact in report.
 embellishment must be EMPTY for Dokumenttreu. For Behutsam ergänzen you may add a short visual texture/material/atmosphere fragment, without adding new possessions, species features, colors, age, or changing the user's scene. Use ordinary nonsexual portrait presentation and appropriate clothing.
 The program composes the final prompt from your fragments and fixed crop/view/style controls. Do not add an art style or medium to translations or embellishment unless explicitly present in that source field. Do not generate a separate overall prompt, negative prompt, camera instructions or unrelated framing in translations. Do not omit facts merely because another field already implies them. Do not put explanations or printed labels in the image text.
@@ -146,7 +181,8 @@ def _numeric_literals(text):
 
 def _expand_descriptions(plan, task, result, request):
     """Keep factual anchors local and give scene prose its own focused request."""
-    if task["prompt_format"]["selection"].startswith("Krea 2 "):
+    prompt_format = task["prompt_format"]["selection"]
+    if prompt_format.startswith("Krea 2 ") or prompt_format in CAPTION_PROFILES:
         # The first pass already translates and develops each field. Appending
         # a second paraphrase would repeat scars, gestures and clothing.
         return result["translations"], ""
@@ -159,14 +195,15 @@ def _expand_descriptions(plan, task, result, request):
     if not expandable:
         return result["translations"], ""
     originals = {key: result["translations"][key] for key in expandable}
-    used = set(plan["character_ids"] + result["equipment_ids"]) - omitted
+    used = set(plan["character_ids"] + result["equipment_ids"] + ["clothing"]) - omitted
     references = {key: plan["fixed_translations"].get(key, result["translations"][key])
                   for key in plan["fields"] if key in used and key not in expandable}
     payload = {
         "detail": task["prompt_detail"], "target_language": task["output_language"],
         "format": task["prompt_format"]["selection"],
         "framing": task["framing"]["selection"], "view": task["view"]["selection"],
-        "lighting": task["lighting"]["selection"], "expression": task["expression"]["selection"],
+        "lighting": task["lighting"]["selection"],
+        "expression": result["translations"].get("expression", task["expression"]["selection"]),
         "additional_details": result["translations"].get("additional_details", ""),
         "source_fields": {key: plan["fields"][key] for key in expandable},
         "descriptions": originals, "reference_facts": references,
@@ -282,6 +319,51 @@ def _choice(value, options, name):
         raise ValueError(f"Ollama Hero Portrait: unbekannte Auswahl für {name}: {value!r}") from error
 
 
+def _reference_text(field, details):
+    if isinstance(details, str):
+        return ", ".join(line.strip() for line in details.splitlines() if line.strip())
+    if field == "expression" and details:
+        features = dict(details)
+        emotion = " ".join(filter(None, (features.pop("intensity", ""), features.pop("expression", ""))))
+        details = [emotion, *features.values()]
+    elif isinstance(details, dict):
+        details = details.values()
+    text = ", ".join(dict.fromkeys(value for value in details if value))
+    if field == "pose":
+        # A placeholder for a prop in a pose reference must not become extra equipment.
+        text = re.sub(r"\b(?:holding|grasping|gripping|clutching) (?:an? (?:object|item)|something)\b",
+                      "making a gripping gesture", text, flags=re.IGNORECASE)
+    return text
+
+
+def _apply_portrait_images(images, plan, task, url, model, options, timeout_seconds):
+    notes = []
+    for number, (field, role) in enumerate(IMAGE_ROLES.items(), 1):
+        if field not in images:
+            continue
+        observed = reference._observe_reference(
+            f"image_{number}", role, images[field], "", url, model, options, timeout_seconds=timeout_seconds,
+            guidance=IMAGE_GUIDANCE.get(field, ""),
+        )
+        text = _reference_text(field, observed["details"])
+        if text.casefold() in {"", "none", "n/a", "unknown", "not visible", "unclear", "null"}:
+            if field == "expression":
+                task["image_fields"].remove(field)
+                notes.append("Keine Mimik erkennbar. Die Menüauswahl bleibt aktiv.")
+                continue
+            raise ValueError(f"{role} im Referenzbild nicht erkennbar. Bitte eine andere Vorlage wählen.")
+        # Observations are source data. Keep them out of the user's instructions and XML summary.
+        plan["fields"][field] = text
+        if field in ("pose", "background"):
+            task.pop(field)
+        elif field == "expression":
+            task["expression"] = {"selection": "Bildvorlage", "instruction": "Use only source_fields.expression."}
+            if task["output_language"] == "English":
+                plan["fixed_translations"][field] = text
+        notes.append(f"{role} aus Bild übernommen.")
+    return notes
+
+
 class OnekoOllamaHeroPortrait(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -300,25 +382,27 @@ class OnekoOllamaHeroPortrait(io.ComfyNode):
             node_id="OnekoOllamaHeroPortrait",
             display_name="Ollama Hero Portrait (Oneko)",
             category="Oneko/02 Text/Ollama",
-            description="Erzeugt mit Ollama Porträt-Prompts aus einem Heldendokument (Helden-XML oder Text), Pose und Hintergrund.",
+            description="Erstellt Porträt-Prompts aus Helden-XML oder Text. Ein Ollama-Vision-Modell kann Pose, Hintergrund, Mimik und Kleidung aus einzelnen Bildern übernehmen.",
             inputs=[
                 text("document_path", "Heldendatei", "Pfad zu einer .xml- oder .txt-Datei in einem freigegebenen Ordner auf dem ComfyUI-Rechner. Leer lassen, wenn Heldentext verwendet wird.", False, optional=True),
                 text("document_text", "Heldentext / XML", "Optional: XML oder Charakterbeschreibung direkt einfügen bzw. als STRING verbinden. Nichtleerer Text hat Vorrang vor der Datei.", optional=True),
                 text("hero_name", "Heldenname in Sammeldatei", "Nur bei XML mit mehreren Helden erforderlich: exakter Name des gewünschten Helden.", False, advanced=True, optional=True),
-                text("pose", "Pose", "Körperhaltung, Geste und Blickrichtung. Die Auswahl Bildausschnitt bestimmt, was davon sichtbar ist."),
-                text("background", "Hintergrund", "Ort, Umgebung und Atmosphäre. Leer: dezenter passender Hintergrund."),
+                text("pose", "Pose", "Körperhaltung, Geste und Blickrichtung innerhalb des Bildausschnitts. Ein verbundenes Posenbild hat Vorrang."),
+                text("background", "Hintergrund", "Ort, Umgebung und Atmosphäre. Ein verbundenes Hintergrundbild hat Vorrang."),
                 text("additional_details", "Weitere Bildvorgaben", "Spezies/Aussehen präzisieren, Kleidung ändern oder eigenen Stil beschreiben. Explizite Vorgaben können Dokumentangaben überschreiben."),
                 combo("framing", "Bildausschnitt", FRAMINGS, "Bis zum Bauch"),
                 combo("view", "Blickwinkel", VIEWS),
                 combo("art_style", "Bildstil", ART_STYLES, tooltip="Fantasy-Illustration: gemalte Fantasy-Buchillustration mit natürlichen, speziesgerechten Proportionen. Anime hat eine eigene Auswahl. Eigene oder gemischte Stile: Eigene Vorgabe wählen und Weitere Bildvorgaben nutzen. Wirkt über Positiv- und Negativ-Prompt; das Bildmodell beeinflusst das Ergebnis weiterhin."),
-                combo("expression", "Gesichtsausdruck", EXPRESSIONS),
+                combo("expression", "Gesichtsausdruck", EXPRESSIONS, tooltip="Erkennbare Mimik aus einem verbundenen Bild hat Vorrang. Bei Rückansicht entfällt die Mimik."),
                 combo("lighting", "Licht", LIGHTING),
                 combo("equipment_mode", "Ausrüstung", EQUIPMENT_MODES),
                 combo("detail_policy", "Fehlende Details", DETAIL_POLICIES),
-                combo("prompt_format", "Promptform", PROMPT_FORMATS),
+                combo("prompt_format", "Promptform", PROMPT_FORMATS,
+                      tooltip="Anima setzt eine kurze englische Tagzeile vor die Beschreibung. MOSS-Image beginnt mit Stil, Ausschnitt und Ansicht. Die Beschreibung folgt der Promptsprache."),
                 combo("output_language", "Promptsprache", OUTPUT_LANGUAGES),
                 io.String.Input("ollama_url", default=DEFAULT_OLLAMA_URL, advanced=True),
-                io.Combo.Input("ollama_model", options=models, default=model),
+                io.Combo.Input("ollama_model", options=models, default=model,
+                               tooltip="Für Bilder ein Ollama-Modell mit Vision wählen. Ohne Bilder genügt ein Textmodell."),
                 io.Int.Input("seed", default=0, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
                 io.Float.Input("temperature", default=0.5, min=0.0, max=2.0, step=0.01, advanced=True),
                 io.Float.Input("top_p", default=0.9, min=0.01, max=1.0, step=0.01, advanced=True),
@@ -329,6 +413,14 @@ class OnekoOllamaHeroPortrait(io.ComfyNode):
                 combo("prompt_detail", "Ausführlichkeit", PROMPT_DETAILS, "Ausführlich", optional=True,
                       tooltip="Beschreibt vorhandene Angaben ausführlicher. Farben, Alter und Ausrüstung bleiben dokumenttreu; einfache Angaben werden nicht künstlich aufgefüllt."),
                 text("term_explanations", "Begriffserklärungen", "Optional, eine Zeile je Begriff: Begriff = verständliche Beschreibung. Gilt für exakte Spezies-, Berufs- und Inventarbegriffe; eigene Erklärungen haben Vorrang vor dem Wörterbuch. Freie Beschreibungen werden nicht automatisch durchsucht.", advanced=True, optional=True),
+                io.Image.Input("pose_image", display_name="Pose (Bild)", optional=True,
+                               tooltip="Ersetzt den Posentext durch Haltung, Gesten und Blickrichtung der Hauptfigur. Ein Bild anschließen."),
+                io.Image.Input("background_image", display_name="Hintergrund (Bild)", optional=True,
+                               tooltip="Ersetzt den Hintergrundtext durch Ort, Tageszeit und Umgebung ohne Personen. Ein Bild anschließen."),
+                io.Image.Input("expression_image", display_name="Mimik (Bild)", optional=True,
+                               tooltip="Übernimmt nur den Gesichtsausdruck. Gesicht und Haarfarbe bleiben beim Helden. Ein Bild anschließen."),
+                io.Image.Input("clothing_image", display_name="Kleidung (Bild)", optional=True,
+                               tooltip="Ersetzt die Inventarkleidung durch sichtbare Kleidungsstücke, Stoffe und Farben. Sonstige Ausrüstung folgt dem Menü. Ein Bild anschließen."),
             ],
             outputs=[io.String.Output(name) for name in (
                 "positive", "negative", "character_summary", "report", "filename_hero_name",
@@ -344,6 +436,7 @@ class OnekoOllamaHeroPortrait(io.ComfyNode):
         ollama_url=DEFAULT_OLLAMA_URL, ollama_model=DEFAULT_OLLAMA_MODEL, seed=0,
         temperature=0.5, top_p=0.9, context_length="8192", timeout_seconds=180, unload_after_run=True,
         prompt_detail="Ausführlich", term_explanations="",
+        pose_image=None, background_image=None, expression_image=None, clothing_image=None,
     ):
         hero = load_hero_document(document_path, document_text, hero_name)
         filename_hero_name = hero_filename_name(hero, document_path, document_text)
@@ -369,18 +462,63 @@ class OnekoOllamaHeroPortrait(io.ComfyNode):
             "Describe each field independently at the requested prompt_detail level without inventing objects or dropping the pose/background. "
             + PROMPT_DETAILS[prompt_detail]
         )
-        if prompt_format.startswith("Krea 2 "):
+        if prompt_format.startswith("Krea 2 ") or prompt_format in CAPTION_PROFILES:
             task["operation"] += " " + PROMPT_FORMATS[prompt_format] + " Translate ordinary equipment names, including color adjectives."
-        plan = build_portrait_plan(hero, task)
-        prompt = json.dumps({
-            "task": task, "hero_reference_data": hero, "source_fields": plan["fields"],
-            "canonical_translations": plan.get("fixed_translations", {}),
-        }, ensure_ascii=False, indent=2)
-        # Keep an inspectable, locally extracted source summary separate from generated text.
+        if prompt_format in CAPTION_PROFILES:
+            task["operation"] += (
+                " Use a noun phrase for identity and each garment, profession or equipment entry. "
+                "Use complete sentences for free descriptions, pose, background and additional details. "
+                "Describe pose and action with a pronoun referring to the same person. "
+                "Keep clothing and expression as concise noun phrases. The program supplies the connecting text."
+            )
+        if prompt_format == "Anima":
+            controls, details = _anima_source_parts(task["additional_details"])
+            if controls:
+                task["anima_controls"] = controls
+                task["additional_details"] = details
+        images = {"pose": pose_image, "background": background_image, "expression": expression_image,
+                  "clothing": clothing_image}
+        images = {key: value for key, value in images.items() if value is not None}
+        image_notes = []
+        if view == "Von hinten" and "expression" in images:
+            del images["expression"]
+            image_notes.append("Mimikbild bei Rückansicht übersprungen.")
+        for field, image in images.items():
+            if image.ndim != 3 and not (image.ndim == 4 and len(image) == 1):
+                raise ValueError(f"{IMAGE_ROLES[field]}: Bitte genau ein Bild pro Eingang anschließen.")
         summary = json.dumps(hero, ensure_ascii=False, indent=2)
-        request_options = dict(output_schema=_response_schema(plan, task), system_instructions=SYSTEM_INSTRUCTIONS,
-                               num_predict=2400 if prompt_detail == "Kompakt" else 4000, reasoning=False)
+        if images:
+            task["image_fields"] = list(images)
+            task["operation"] += (
+                " The image_fields are mandatory visual evidence in source_fields. Use each only for its assigned "
+                "role on the single documented hero. Keep the hero's identity and all other facts. Do not copy "
+                "conflicting descriptions from the document. Respect framing and view."
+            )
+            if "clothing" in images:
+                # The original inventory stays in character_summary. Only eligible items get IDs in the request.
+                if hero.get("equipment"):
+                    hero = {**hero, "equipment": [item for item in hero["equipment"] if not _GARMENT.search(item)]}
+                task["equipment_mode"]["instruction"] += (
+                    " The clothing field replaces all inventory garments. Select only other allowed equipment."
+                )
+        plan = build_portrait_plan(hero, task)
+        if images:
+            capabilities = _ollama_model_capabilities(ollama_url, ollama_model)
+            if capabilities and "vision" not in capabilities:
+                raise ValueError(f"{ollama_model} kann keine Bilder lesen. Bitte ein Ollama-Vision-Modell wählen.")
         try:
+            if images:
+                options = {"seed": seed, "temperature": temperature, "top_p": top_p,
+                           "num_ctx": _normalize_context_length(context_length)}
+                image_notes.extend(_apply_portrait_images(
+                    images, plan, task, ollama_url, ollama_model, options, timeout_seconds,
+                ))
+            prompt = json.dumps({
+                "task": task, "hero_reference_data": hero, "source_fields": plan["fields"],
+                "canonical_translations": plan.get("fixed_translations", {}),
+            }, ensure_ascii=False, indent=2)
+            request_options = dict(output_schema=_response_schema(plan, task), system_instructions=SYSTEM_INSTRUCTIONS,
+                                   num_predict=2400 if prompt_detail == "Kompakt" else 4000, reasoning=False)
             response = _request_ollama(ollama_url, ollama_model, prompt, seed, temperature, top_p,
                                        timeout_seconds, context_length, **request_options)
             try:
@@ -417,7 +555,7 @@ class OnekoOllamaHeroPortrait(io.ComfyNode):
                 plan, localized, result["equipment_ids"], result["embellishment"], task,
                 omitted_fact_ids=result["omitted_fact_ids"],
             )
-            report = "\n".join(part for part in (local_report, repair_note, expansion_note,
+            report = "\n".join(part for part in (local_report, *image_notes, repair_note, expansion_note,
                                                   f"Promptumfang: {len(positive.split())} Wörter.") if part)
             return io.NodeOutput(positive, negative, summary, report, filename_hero_name)
         except (RuntimeError, ValueError) as error:

@@ -1,0 +1,523 @@
+{
+  "id": "dc901fed-db22-4a46-862f-446d1ea7be5b",
+  "revision": 0,
+  "last_node_id": 9,
+  "last_link_id": 8,
+  "nodes": [
+    {
+      "id": 6,
+      "type": "LoadImage",
+      "title": "Pose · Bild laden",
+      "pos": [
+        45,
+        100
+      ],
+      "size": [
+        350,
+        390
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            5
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 7,
+      "type": "LoadImage",
+      "title": "Hintergrund · Bild laden",
+      "pos": [
+        45,
+        560
+      ],
+      "size": [
+        350,
+        390
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            6
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 8,
+      "type": "LoadImage",
+      "title": "Mimik · Bild laden",
+      "pos": [
+        45,
+        1020
+      ],
+      "size": [
+        350,
+        390
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            7
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 9,
+      "type": "LoadImage",
+      "title": "Kleidung · Bild laden",
+      "pos": [
+        45,
+        1480
+      ],
+      "size": [
+        350,
+        390
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            8
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 1,
+      "type": "OnekoOllamaHeroPortrait",
+      "title": "Ollama Hero Portrait (Oneko)",
+      "pos": [
+        500,
+        100
+      ],
+      "size": [
+        680,
+        1770
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "pose_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 5
+        },
+        {
+          "name": "background_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 6
+        },
+        {
+          "name": "expression_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 7
+        },
+        {
+          "name": "clothing_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "STRING",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "negative",
+          "type": "STRING",
+          "links": [
+            2
+          ],
+          "slot_index": 1
+        },
+        {
+          "name": "character_summary",
+          "type": "STRING",
+          "links": [
+            3
+          ],
+          "slot_index": 2
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            4
+          ],
+          "slot_index": 3
+        },
+        {
+          "name": "filename_hero_name",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 4
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoOllamaHeroPortrait"
+      },
+      "widgets_values": [
+        "",
+        "",
+        "",
+        "Ganzer Körper",
+        "Frontal",
+        "Fantasy-Illustration",
+        "Aus Held und Pose",
+        "Passend zur Szene",
+        "Sichtbare Ausrüstung",
+        "Dokumenttreu",
+        "Natürliche Sprache",
+        "Englisch",
+        "http://127.0.0.1:11434",
+        "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+        0,
+        "fixed",
+        0.5,
+        0.9,
+        "8192",
+        180,
+        true,
+        "",
+        "<helden>\n  <held name=\"Liora Stern\">\n    <basis>\n      <geschlecht name=\"weiblich\"/>\n      <rasse string=\"Firnelf\">\n        <aussehen alter=\"34\" augenfarbe=\"grün\" haarfarbe=\"kirschrot\"/>\n      </rasse>\n    </basis>\n    <gegenstände>\n      <gegenstand name=\"Grüner Mantel\" anzahl=\"1\"/>\n      <gegenstand name=\"Armreif\" anzahl=\"1\"/>\n    </gegenstände>\n  </held>\n</helden>",
+        "",
+        "Kompakt",
+        ""
+      ],
+      "widgets_values_named": {
+        "pose": "",
+        "background": "",
+        "additional_details": "",
+        "framing": "Ganzer Körper",
+        "view": "Frontal",
+        "art_style": "Fantasy-Illustration",
+        "expression": "Aus Held und Pose",
+        "lighting": "Passend zur Szene",
+        "equipment_mode": "Sichtbare Ausrüstung",
+        "detail_policy": "Dokumenttreu",
+        "prompt_format": "Natürliche Sprache",
+        "output_language": "Englisch",
+        "ollama_url": "http://127.0.0.1:11434",
+        "ollama_model": "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+        "seed": 0,
+        "control_after_generate": "fixed",
+        "temperature": 0.5,
+        "top_p": 0.9,
+        "context_length": "8192",
+        "timeout_seconds": 180,
+        "unload_after_run": true,
+        "document_path": "",
+        "document_text": "<helden>\n  <held name=\"Liora Stern\">\n    <basis>\n      <geschlecht name=\"weiblich\"/>\n      <rasse string=\"Firnelf\">\n        <aussehen alter=\"34\" augenfarbe=\"grün\" haarfarbe=\"kirschrot\"/>\n      </rasse>\n    </basis>\n    <gegenstände>\n      <gegenstand name=\"Grüner Mantel\" anzahl=\"1\"/>\n      <gegenstand name=\"Armreif\" anzahl=\"1\"/>\n    </gegenstände>\n  </held>\n</helden>",
+        "hero_name": "",
+        "prompt_detail": "Kompakt",
+        "term_explanations": ""
+      }
+    },
+    {
+      "id": 2,
+      "type": "PreviewAny",
+      "title": "Positiver Porträt-Prompt",
+      "pos": [
+        1270,
+        100
+      ],
+      "size": [
+        650,
+        350
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 3,
+      "type": "PreviewAny",
+      "title": "Negativer Prompt",
+      "pos": [
+        1270,
+        510
+      ],
+      "size": [
+        650,
+        350
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 4,
+      "type": "PreviewAny",
+      "title": "Ausgelesene Charakterdaten",
+      "pos": [
+        1270,
+        920
+      ],
+      "size": [
+        650,
+        350
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 5,
+      "type": "PreviewAny",
+      "title": "Verarbeitungsbericht",
+      "pos": [
+        1270,
+        1330
+      ],
+      "size": [
+        650,
+        350
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "STRING"
+    ],
+    [
+      2,
+      1,
+      1,
+      3,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      1,
+      2,
+      4,
+      0,
+      "STRING"
+    ],
+    [
+      4,
+      1,
+      3,
+      5,
+      0,
+      "STRING"
+    ],
+    [
+      5,
+      6,
+      0,
+      1,
+      0,
+      "IMAGE"
+    ],
+    [
+      6,
+      7,
+      0,
+      1,
+      1,
+      "IMAGE"
+    ],
+    [
+      7,
+      8,
+      0,
+      1,
+      2,
+      "IMAGE"
+    ],
+    [
+      8,
+      9,
+      0,
+      1,
+      3,
+      "IMAGE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.48,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}

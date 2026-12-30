@@ -33,6 +33,16 @@ const profiles = {
     wan2_2_video: "Eine durchgehende Videoeinstellung. Beschreibe das Anfangsbild, die Bewegung von Figur und Kamera sowie das Schlussbild.",
 };
 
+const regionalProfiles = {
+    Automatisch: "Die Node erkennt Anima, Krea 2, MOSS oder SDXL am Textencoder. CLIP-L und CLIP-G ergeben SDXL.",
+    Anima: "Kurze englische Beschreibungen für den Anima-Encoder.",
+    "Krea 2": profiles.krea2,
+    MOSS: profiles.moss_image,
+    SDXL: "Kompakte englische Bildbeschreibungen für CLIP-L und CLIP-G.",
+    "Pony V6": profiles.pony_v6 + " Die Score-Tags stehen nur in der gemeinsamen Szene.",
+    "Illustrious XL": profiles.illustrious + " Szene und lokale Details erhalten eigene Taglisten.",
+};
+
 const details = {
     "Automatisch": ["ein passender Umfang", "die nötigen Tags", "Der Umfang richtet sich nach der Szene."],
     "Normal": ["80–150 Wörter", "15–20 Tags", "Für ein Motiv mit Umgebung."],
@@ -104,6 +114,10 @@ export function settingHelp(name, value, read) {
     if (["temperature", "top_p", "top_k"].includes(name) && Number.isFinite(value)) {
         return samplingHelp(name, value, read);
     }
+    if (name === "target_profile" && Object.hasOwn(regionalProfiles, value)) {
+        return [value, regionalProfiles[value], "Für Pony V6 und Illustrious XL das Profil selbst wählen. " +
+            "Der Checkpoint kommt vom Loader. Fertig angeschlossene Texte bleiben unverändert."];
+    }
     if (name === "target_profile" && Object.hasOwn(profiles, value)) {
         return [value, profiles[value], "Wähle das Profil deines Bild- oder Videomodells. Beim Refiner dasselbe Profil einstellen."];
     }
@@ -111,6 +125,12 @@ export function settingHelp(name, value, read) {
         const [prose, tags, usage] = details[value];
         const profile = read("target_profile");
         if (value === "Automatisch") return [value, usage, "Einfache Motive dürfen kurz bleiben."];
+        if (Object.hasOwn(regionalProfiles, profile)) {
+            const effect = ["Pony V6", "Illustrious XL"].includes(profile)
+                ? "Ollama orientiert sich für das gesamte Bild an " + tags + ". Die Regionen enthalten nur lokale Merkmale."
+                : "Regelt den Umfang der Szene und der regionalen Beschreibungen. Die genaue Länge hängt vom Zielmodell ab.";
+            return [value, effect, usage];
+        }
         const krea = { Kompakt: "40–80 Wörter", Normal: "80–150 Wörter", Ausführlich: "150–230 Wörter", "Sehr ausführlich": "230–350 Wörter" };
         const goal = profile === "krea2" ? krea[value] : ["pony_v6", "illustrious"].includes(profile) ? tags : prose;
         const effect = read("output_mode") === "Präprompt"

@@ -1,5 +1,13 @@
 # Migration zu Oneko
 
+## Umstieg auf 0.11.0
+
+Nach dem Neustart von ComfyUI die Browserseite mit **Strg+F5** aktualisieren. Die bisherigen Nodes behalten ihre IDs und Ausgangspositionen. Die vier neuen Bildeingänge von **Ollama Hero Portrait** sind optional. Vorhandene Textvorgaben gelten weiter, solange kein Bild für die jeweilige Rolle angeschlossen ist.
+
+Mit **Ollama Reference Prompt** können sich bei der Rolle **Style** die Texte auch bei gleichem Seed ändern. Vorgabe sind Bildmedium und Zeichentechnik. Für Ranken und Zierrahmen **Ornamentik** einschalten. **Formensprache** bleibt zunächst aus. [Beispiel und genaue Wirkung](../examples/README.md#stilreferenz)
+
+**Ollama Regional Conditioning** ist neu. Wer schon eine Entwicklungsversion mit zusätzlichem Mimiktext benutzt, kann den Text bei fest zugeordneten Vorlagen entfernen oder [Mimik absichern](../examples/README.md#mimik-absichern) ausschalten. Drei extern angeschlossene Haupttexte bleiben unverändert.
+
 ## Cycler mit optionaler Samplersteuerung
 
 Nach dem Update ComfyUI neu starten und den Browser-Tab neu laden. Alle bisherigen Loader-Ausgänge behalten ihre Position. Der erste neue Ausgang folgt beim Diffusion-Cycler auf die neun bisherigen und beim Checkpoint-Cycler auf die sechs bisherigen Ausgänge. Die neuen Eingabefelder folgen auf die alten Felder.

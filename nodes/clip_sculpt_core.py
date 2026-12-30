@@ -252,7 +252,10 @@ def sculpt_clip_token_sets(
     top_k,
     strict=False,
     scale_clip_g=True,
+    *,
+    entry_filter=None,
 ):
+    """Optionally narrow eligible entries before both neighbor search and normalization."""
     token_sets = list(token_sets)
     stats = [_empty_stats() for _ in token_sets]
     if float(intensity) <= 0 and normalization == "none":
@@ -288,6 +291,11 @@ def sculpt_clip_token_sets(
             eligible_entries(tokens, stream_key, special_ids, clip=clip) if stream_key in tokens else []
             for tokens in token_sets
         ]
+        if entry_filter is not None:
+            coords_by_set = [
+                entry_filter(index, stream_key, coords) if coords else []
+                for index, coords in enumerate(coords_by_set)
+            ]
         unique_ids = list(
             dict.fromkeys(token_id for coords in coords_by_set for _batch, _index, token_id in coords)
         )

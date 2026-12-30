@@ -1,8 +1,8 @@
 # Oneko ComfyUI Nodes
 
-Die Sammlung enthält **52 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. [Auto Sampler Settings](examples/README.md#auto-sampler-settings) wählt beim Modellwechsel die Sampling-Werte für Anima, MOSS und Krea 2. [Save Image](examples/README.md#save-image) zeigt die letzten zehn Bilder an und speichert jede Datei. Du kannst [Krea 2 mit Ollama](docs/NODE_KATALOG.md#krea-2-mit-ollama) für Text, Referenzbilder und Heldenporträts verwenden. Auch DiT Block Noise und Model Weight Randomize unterstützen Krea 2.
+Die Sammlung enthält **53 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. [Ollama Regional Conditioning](examples/README.md#ollama-regional-conditioning) steuert zwei Bildbereiche in Anima, Krea 2, MOSS und SDXL. Für Pony V6 und Illustrious XL kannst du ein eigenes Promptprofil wählen. [Auto Sampler Settings](examples/README.md#auto-sampler-settings) wählt beim Modellwechsel die Sampling-Werte für Anima, MOSS und Krea 2. [Save Image](examples/README.md#save-image) zeigt die letzten zehn Bilder an und speichert jede Datei. Du kannst [Krea 2 mit Ollama](docs/NODE_KATALOG.md#krea-2-mit-ollama) für Text, Referenzbilder und Heldenporträts verwenden. Auch DiT Block Noise und Model Weight Randomize unterstützen Krea 2.
 
-[Modelldatenbank und Cycler](examples/README.md#zentrale-modelldatenbank) · [Cycler-Beispiel](examples/oneko_cycler_sampling.json) · [Separate Sampler-Node](examples/oneko_auto_sampler_settings.json) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait) · [Änderungen in 0.10.0](CHANGELOG.md#0100--2026-12-27)
+[Modelldatenbank und Cycler](examples/README.md#zentrale-modelldatenbank) · [Cycler-Beispiel](examples/oneko_cycler_sampling.json) · [Separate Sampler-Node](examples/oneko_auto_sampler_settings.json) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait) · [Änderungen in 0.11.0](CHANGELOG.md#0110--2026-12-30)
 
 Beim ersten Laden mit aktiver Samplersteuerung speichert die **Modelldatenbank** die erkannten Samplerwerte der Datei. Im Editor kannst du **Erstwert** und **Manuell** unterscheiden. Deine eigenen Vorgaben bleiben erhalten.
 
@@ -11,6 +11,8 @@ Oneko basiert auf einer ausgewählten Teilmenge der bisherigen eigenen Sammlung.
 ## Ollama Reference Prompt
 
 Beschreibe in **Gewünschte Szene** direkt den Bildinhalt oder den Ablauf des Videos. Pro Bild wählst du eine Rolle und eine Position. Eine feste Position hat Vorrang vor Ortsangaben im Text. **Automatisch** folgt der Szenenbeschreibung. Bei Handlung, Aussehen und Kleidung entscheidet dein Text.
+
+Mit **Style** übernehmen Ollama Reference Prompt und Ollama Regional Conditioning den Stilnamen, das Bildmedium und die Zeichentechnik. Schalte **Ornamentik** für Ziermuster und **Formensprache** für stilisierte Proportionen getrennt dazu. [Bedienung](examples/README.md#stilreferenz) · [Beide Nodes im Vergleich](examples/oneko_ollama_style.json)
 
 Mit **Gesichtsausdruck** überträgst du natürliche und überzeichnete Mimik. Wähle für **Person** und **Gesichtsausdruck** dieselbe Position. So bleiben auch Spiralaugen, aufgeblasene Wangen oder ein gezeichneter Schweißtropfen bei der gewünschten Figur.
 
@@ -68,7 +70,7 @@ Aus dem Ordner `ComfyUI/custom_nodes` installieren:
 git clone https://github.com/OnekoSL/Oneko_ComfyUI_Nodes.git
 ```
 
-Für genau diese Version beim Klonen `--branch v0.10.0` ergänzen.
+Für genau diese Version beim Klonen `--branch v0.11.0` ergänzen.
 
 Die Abhängigkeiten mit **derselben Python-Umgebung wie ComfyUI** installieren, sofern sie dort fehlen:
 

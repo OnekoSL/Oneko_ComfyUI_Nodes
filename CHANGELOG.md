@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0 — 2026-12-30
+
+Mit **Ollama Regional Conditioning** umfasst Oneko 53 Nodes. Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu.
+
+- **[Ollama Regional Conditioning](examples/README.md#ollama-regional-conditioning)** verbindet eine gemeinsame Szene mit zwei Regionen und optionalen Detailmasken. Die Node erkennt Anima, Krea 2, MOSS und SDXL am Textencoder. Für Pony V6 und Illustrious XL gibt es eigene Promptprofile. Drei fertige Texte können die Ollama-Analyse ersetzen.
+- **Zwei Motive** trennt die Handlung von Kleidung und Accessoires. Mit [CLIP Sculpt](examples/README.md#clip-sculpt-in-der-regionalen-node) kannst du gezielt Kleidung und Zubehör bearbeiten und den positiven und negativen Zweig getrennt einstellen.
+- **[Mimik absichern](examples/README.md#mimik-absichern)** übernimmt fest zugeordnete Gesichtsausdrücke für Anima, Krea 2 und MOSS in die gemeinsame Szene und den zugehörigen Kopftext. Der Schalter ist standardmäßig aktiv.
+- **Ollama Reference Prompt** und **Ollama Regional Conditioning** teilen die [Stilanalyse](examples/README.md#stilreferenz). Bildmedium, Zeichentechnik, Ornamentik und Formensprache lassen sich einzeln wählen. Globale Stilmerkmale bleiben in der gemeinsamen Szene. Bei einer festen Region erhält der zugehörige Text die Merkmale.
+- **Ollama Reference Prompt** liefert bei Anima, Krea 2 und MOSS mit einem einzelnen globalen Stilbild auch ohne Szenentext den Stil als Text. Bei einer abgebrochenen kombinierten Ausgabe kann die Node die Bildanalyse für getrennte Textantworten wiederverwenden.
+- **[Ollama Hero Portrait](examples/README.md#helden-xml-mit-vier-bildvorlagen)** erhält vier optionale Bildeingänge für Pose, Hintergrund, Mimik und Kleidung. Die Figur stammt weiterhin aus der Helden-XML oder dem Heldentext.
+
 ## 0.10.0 — 2026-12-27
 
 Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu. Alle 52 Nodes behalten ihre Anschlüsse.

@@ -1,11 +1,16 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
-import { preserveReferenceRoles, showReferenceHelp } from "./ollama_reference_roles.mjs?v=10";
+import { preserveReferenceRoles, showReferenceHelp } from "./ollama_reference_roles.mjs?v=14";
 
 const TARGET_NODES = [
     {
         className: "OnekoOllamaReferencePrompt",
         displayName: "Ollama Reference Prompt (Oneko)",
+        fallbackModel: "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+    },
+    {
+        className: "OnekoOllamaRegionalConditioning",
+        displayName: "Ollama Regional Conditioning (Oneko)",
         fallbackModel: "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
     },
     {
@@ -139,7 +144,7 @@ function setupNode(node, config) {
     configuredNodes.add(node);
     node.serialize_widgets = true;
 
-    if (config.className === "OnekoOllamaReferencePrompt") {
+    if (config.className === "OnekoOllamaReferencePrompt" || config.className === "OnekoOllamaRegionalConditioning") {
         preserveReferenceRoles(node, () => app.configuringGraph);
     }
 

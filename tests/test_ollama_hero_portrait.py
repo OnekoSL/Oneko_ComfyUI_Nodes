@@ -1,8 +1,10 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 import execution
 import folder_paths
@@ -115,12 +117,18 @@ def test_v3_schema_offers_requested_crops_and_connected_document_text():
     assert {"Nur Kopf", "Bis zum Bauch", "Ganzer Körper"} <= set(inputs["framing"].options)
     assert inputs["framing"].default == "Bis zum Bauch"
     assert inputs["ollama_model"].default == "installed-model"
+    assert inputs["prompt_format"].default == "Natürliche Sprache"
+    assert inputs["prompt_format"].options == [
+        "Natürliche Sprache", "Tags", "Krea 2 Turbo", "Krea 2 RAW", "Anima", "MOSS-Image",
+    ]
     for name in ("document_path", "document_text", "hero_name"):
         assert inputs[name].optional
     for name in ("document_text", "pose", "background", "additional_details"):
         assert inputs[name].multiline
         assert not inputs[name].socketless
         assert inputs[name].dynamic_prompts is False
+    for name in ("pose_image", "background_image", "expression_image", "clothing_image"):
+        assert inputs[name].optional and inputs[name].get_io_type() == "IMAGE"
 
 
 def validate_native_prompt(**overrides):
@@ -129,7 +137,7 @@ def validate_native_prompt(**overrides):
              "OnekoOllamaHeroPortrait": portrait.OnekoOllamaHeroPortrait, "PreviewAny": PreviewAny,
          }):
         schema = portrait.OnekoOllamaHeroPortrait.define_schema()
-        inputs = {item.id: item.default for item in schema.inputs}
+        inputs = {item.id: item.default for item in schema.inputs if item.get_io_type() != "IMAGE"}
         inputs.update(document_text=HERO_XML, **overrides)
         workflow = {
             "1": {"class_type": "OnekoOllamaHeroPortrait", "inputs": inputs},
@@ -681,3 +689,299 @@ def test_fingerprint_includes_generation_controls():
     original = portrait.OnekoOllamaHeroPortrait.fingerprint_inputs(**arguments)
     assert original != portrait.OnekoOllamaHeroPortrait.fingerprint_inputs(**(arguments | {"seed": 43}))
     assert original != portrait.OnekoOllamaHeroPortrait.fingerprint_inputs(**(arguments | {"framing": "Ganzer Körper"}))
+
+
+@pytest.fixture
+def vision():
+    with patch.object(portrait, "_ollama_model_capabilities", return_value={"vision"}) as capabilities, \
+         patch.object(portrait.reference, "_post_chat") as chat:
+        yield np.zeros((1, 16, 16, 3), dtype=np.float32), chat, capabilities
+
+
+def observation(**fields):
+    return {"done": True, "message": {"content": json.dumps(fields)}}
+
+
+@pytest.mark.parametrize("profile", ["Anima", "MOSS-Image"])
+def test_caption_profiles_keep_all_four_references_and_xml_once(profile, transport, vision):
+    image, chat, _ = vision
+    request, unload = transport
+    chat.side_effect = [
+        observation(details=[{"attribute": "She waves with her left hand."}]),
+        observation(details="An old oak grows behind her.", time_of_day="", landmark=""),
+        observation(expression="joy", eyes_and_brows="", mouth_and_cheeks="wide smile"),
+        observation(details="a blue silk tunic"),
+    ]
+    positive, negative, summary, report, filename = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text=HERO_XML, pose_image=image, background_image=image,
+        expression_image=image, clothing_image=image, framing="Ganzer Körper",
+        view="Leichte Untersicht", art_style="Aquarell", lighting="Mondlicht",
+        prompt_format=profile, prompt_detail="Sehr ausführlich",
+    ).result
+    assert chat.call_count == 4 and request.call_count == 1
+    unload.assert_called_once()
+    task = request_payload(request.call_args.args[2])["task"]
+    assert task["prompt_format"]["selection"] == profile
+    assert profile in task["operation"] and profile in report
+    assert filename == "Testheldin" and "Grüner Mantel" in summary
+    assert "green coat" not in positive.lower()
+    assert "cropped feet" in negative and "score_" not in negative
+    for phrase in ("silver hair", "green eyes", "27 years old", "scar over the left eye",
+                   "left hand", "old oak", "wide smile", "blue silk tunic", "moonlight"):
+        assert positive.lower().count(phrase) == 1
+    if profile == "Anima":
+        tags, prose = positive.split("\n", 1)
+        assert {"solo", "full body", "low angle", "watercolor portrait"} <= set(tags.split(", "))
+        assert tags == tags.lower() and "score_" not in tags and "@" not in tags
+        assert "green eyes" in prose and "old oak" in prose
+    else:
+        opening, subject, scene = positive.split("\n\n")
+        assert "watercolor" in opening.lower() and "full-body" in opening.lower() and "low-angle" in opening.lower()
+        assert "green eyes" in subject and "left hand" in subject and "blue silk tunic" in subject
+        assert "old oak" in scene and "moonlight" in scene
+        assert "solo," not in positive and "Clothing and equipment:" not in positive
+
+
+def test_anima_moves_explicit_controls_to_header_and_preserves_quoted_text(transport):
+    result = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text="A ranger in a linen shirt.", prompt_format="Anima", art_style="Eigene Vorgabe",
+        additional_details='@night_owl, score_7, A sign reads "A_B".', framing="Nur Kopf",
+    ).result
+    header, body = result[0].split("\n", 1)
+    assert header.startswith("score_7, @night owl, solo, face close-up")
+    assert "score_" not in body and "@night" not in body
+    assert 'A sign reads "A_B"' in body
+
+
+@pytest.mark.parametrize("profile", ["Anima", "MOSS-Image"])
+def test_caption_profiles_respect_german_and_rear_view_without_a_scene(profile, transport):
+    positive, negative, _, report, _ = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text=HERO_XML, prompt_format=profile, output_language="Deutsch",
+        view="Von hinten", expression="Freundlich", art_style="Ölgemälde", equipment_mode="Ohne Ausrüstung",
+    ).result
+    assert "Ölgemälde" in positive and "Rückansicht" in positive
+    assert "27 Jahre alt" in positive and "silbern" in positive
+    assert "Augenfarbe" not in positive and "Freundlich" not in positive
+    assert "Wasserzeichen" in negative and profile in report
+    assert not positive.endswith("\n")
+
+
+@pytest.mark.parametrize("profile", ["Anima", "MOSS-Image"])
+def test_caption_profiles_combine_known_inventory_and_local_colors(profile, transport):
+    source = HERO_XML.replace("</gegenstände>", '<gegenstand name="Armreif" anzahl="1"/></gegenstände>')
+    positive = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text=source, prompt_format=profile, expression="Freundlich", lighting="Weiches Tageslicht",
+    ).result[0]
+    assert "27 years old" in positive and "green eyes and silver hair" in positive
+    assert "a green coat and a bracelet" in positive
+    assert "a friendly warm expression" in positive
+    assert "Soft diffuse daylight fills the scene." in positive
+
+
+def test_anima_head_from_behind_avoids_a_face_tag(transport):
+    positive = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text=HERO_XML, prompt_format="Anima", view="Von hinten", framing="Nur Kopf",
+    ).result[0]
+    tags = positive.splitlines()[0]
+    assert "from behind" in tags and "head close-up" in tags and "face" not in tags
+
+
+def test_four_image_roles_replace_only_their_fields_and_preserve_hero(transport, vision):
+    image, chat, capabilities = vision
+    request, unload = transport
+    chat.side_effect = [
+        observation(details=[{"seen_on": "other person", "attribute": "arms folded"}]),
+        observation(time_of_day="night", landmark="glowing tower", details="pine forest"),
+        observation(expression="surprise", intensity="intense", eyes_and_brows="raised brows",
+                    mouth_and_cheeks="parted lips", anime_eyes="spiral eyes"),
+        observation(source_only="other person", details="a blue silk tunic"),
+    ]
+    source = HERO_XML.replace("</gegenstände>", '<gegenstand name="Armreif" anzahl="1"/></gegenstände>')
+    result = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text=source, pose="Alte Pose", background="Alter Ort", expression="Ernst",
+        pose_image=image, background_image=image, expression_image=image, clothing_image=image,
+        ollama_url="http://localhost:11434", ollama_model="test-vision", timeout_seconds=75, seed=77,
+        context_length="4096", temperature=0.25, top_p=0.85, prompt_detail="Kompakt",
+    ).result
+    positive, _, summary, report, filename = result
+    capabilities.assert_called_once_with("http://localhost:11434", "test-vision")
+    assert chat.call_count == 4 and request.call_count == 1
+    for call, role in zip(chat.call_args_list, ("Pose", "Hintergrund", "Gesichtsausdruck", "Kleidung")):
+        url, body, timeout = call.args
+        assert url == "http://localhost:11434/api/chat" and timeout == 75
+        assert body["model"] == "test-vision"
+        assert body["options"] == {"seed": 77, "temperature": 0.25, "top_p": 0.85, "num_ctx": 4096, "num_predict": 1536}
+        message = body["messages"][-1]
+        assert len(message["images"]) == 1
+        assert message["content"].endswith("Assigned role: " + role)
+        assert "Testheldin" not in message["content"]
+    prompt = request.call_args.args[2]
+    required = request.call_args.kwargs["output_schema"]["properties"]["translations"]["required"]
+    assert {"pose", "background", "expression", "clothing"} <= set(required)
+    for text in ("arms folded", "glowing tower", "night", "pine forest", "intense surprise",
+                 "spiral eyes", "parted lips", "blue silk tunic", "bracelet", "silver hair", "green eyes"):
+        assert text in positive
+    for text in ("Alte Pose", "Alter Ort", "Ernst", "other person", "Grüner Mantel"):
+        assert text not in prompt
+    assert "Serious" not in positive and "green cloak" not in positive.lower()
+    assert json.loads(summary) == portrait.load_hero_document(document_text=source)
+    assert filename == "Testheldin" and report.count("aus Bild übernommen") == 4
+    unload.assert_called_once_with("http://localhost:11434", "test-vision", 75, True)
+
+
+def test_clothing_reference_with_no_equipment_preserves_text_pose_and_language(transport, vision):
+    image, chat, _ = vision
+    chat.return_value = observation(details="a linen tunic")
+    request, _ = transport
+
+    def translate(*args, **kwargs):
+        data = response_data(args[2])
+        data["translations"]["clothing"] = "Eine Leinentunika"
+        return json.dumps(data)
+
+    request.side_effect = translate
+    positive, negative = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text="Eine Elfe", pose="Winkt", clothing_image=image,
+        equipment_mode="Ohne Ausrüstung", output_language="Deutsch", prompt_format="Krea 2 Turbo",
+    ).result[:2]
+    assert "Eine Leinentunika" in positive and "Winkt" in positive
+    assert "Schlichte angemessene Kleidung" not in positive and negative == ""
+    assert chat.call_count == 1
+
+
+def test_rear_view_skips_face_without_requiring_vision(transport, vision):
+    image, chat, capabilities = vision
+    result = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text=HERO_XML, expression_image=image, view="Von hinten", prompt_detail="Kompakt",
+    ).result
+    chat.assert_not_called()
+    capabilities.assert_not_called()
+    assert "Mimikbild bei Rückansicht übersprungen" in result[3]
+    assert "green eyes" not in result[0]
+
+
+def test_pose_transfers_the_grip_without_adding_a_prop(transport, vision):
+    image, chat, _ = vision
+    chat.return_value = observation(source_only="camera", details=[
+        {"seen_on": "photographer", "attribute": "left arm extended forward with hand holding an object"},
+    ])
+    positive = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text=HERO_XML, pose_image=image, prompt_detail="Kompakt",
+    ).result[0]
+    assert "left arm extended forward with hand making a gripping gesture" in positive
+    assert "object" not in positive and "camera" not in positive
+    assert "green cloak" in positive.lower()
+
+
+def test_missing_face_keeps_expression_menu_and_other_image(transport, vision):
+    image, chat, _ = vision
+    chat.side_effect = [observation(details="lake", landmark="", time_of_day=""),
+                        observation(expression="", eyes_and_brows="", mouth_and_cheeks="")]
+    result = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text=HERO_XML, background_image=image, expression_image=image, expression="Ernst",
+        prompt_detail="Kompakt",
+    ).result
+    assert "Serious" in result[0] and "lake" in result[0]
+    assert "Keine Mimik erkennbar" in result[3]
+    assert request_payload(transport[0].call_args.args[2])["task"]["image_fields"] == ["background"]
+
+
+def test_images_need_a_hero_one_frame_per_role_and_a_vision_model(transport, vision):
+    image, chat, capabilities = vision
+    with pytest.raises(ValueError, match="Heldentext"):
+        portrait.OnekoOllamaHeroPortrait.execute(pose_image=image)
+    with pytest.raises(ValueError, match="Pose.*genau ein Bild"):
+        portrait.OnekoOllamaHeroPortrait.execute(document_text=HERO_XML, pose_image=np.repeat(image, 2, axis=0))
+    capabilities.assert_not_called()
+    capabilities.return_value = {"completion"}
+    with pytest.raises(ValueError, match="Vision"):
+        portrait.OnekoOllamaHeroPortrait.execute(document_text=HERO_XML, pose_image=image)
+    chat.assert_not_called()
+    transport[0].assert_not_called()
+    transport[1].assert_not_called()
+
+
+def test_image_error_stops_before_translation_and_unloads_once(transport, vision):
+    image, chat, _ = vision
+    chat.side_effect = RuntimeError("connection failed")
+    with pytest.raises(RuntimeError, match="Pose.*connection failed"):
+        portrait.OnekoOllamaHeroPortrait.execute(document_text=HERO_XML, pose_image=image)
+    transport[0].assert_not_called()
+    transport[1].assert_called_once()
+
+
+@pytest.mark.parametrize("role, answer", [
+    ("clothing_image", observation(details="none")),
+    ("pose_image", observation(details=[])),
+])
+def test_unreadable_pose_or_outfit_never_silently_replaces_xml(transport, vision, role, answer):
+    image, chat, _ = vision
+    chat.return_value = answer
+    with pytest.raises(RuntimeError, match="im Referenzbild nicht erkennbar"):
+        portrait.OnekoOllamaHeroPortrait.execute(document_text=HERO_XML, **{role: image})
+    transport[0].assert_not_called()
+    transport[1].assert_called_once()
+
+
+def test_default_expansion_keeps_references_separate(transport, vision):
+    image, chat, _ = vision
+    request, unload = transport
+    chat.side_effect = [
+        observation(details=[{"attribute": "arms outstretched"}]),
+        observation(expression="joy", eyes_and_brows="", mouth_and_cheeks="wide smile"),
+        observation(details="pink dress"),
+    ]
+
+    def translate(*args, **kwargs):
+        payload = request_payload(args[2])
+        if "descriptions" in payload:
+            assert payload["expression"] == "joy, wide smile"
+            assert payload["reference_facts"]["clothing"] == "pink dress"
+            assert "Grüner Mantel" not in args[2]
+            return json.dumps({"descriptions": payload["descriptions"]})
+        return response(*args, **kwargs)
+
+    request.side_effect = translate
+    result = portrait.OnekoOllamaHeroPortrait.execute(
+        document_text=HERO_XML, pose_image=image, expression_image=image, clothing_image=image,
+        background="Am Waldrand.", expression="Ernst",
+    ).result
+    for phrase in ("arms outstretched", "joy, wide smile", "pink dress", "At the forest edge"):
+        assert result[0].count(phrase) == 1
+    assert chat.call_count == 3 and request.call_count == 2
+    unload.assert_called_once()
+
+
+def test_reference_workflow_connects_four_image_inputs_and_validates_with_comfyui(core_input_root):
+    (core_input_root / "example.png").touch()
+    path = Path(portrait.__file__).parents[1] / "examples/oneko_ollama_hero_references.json"
+    workflow = json.loads(path.read_text(encoding="utf-8"))
+    nodes = {node["id"]: node for node in workflow["nodes"]}
+    hero = next(node for node in nodes.values() if node["type"] == "OnekoOllamaHeroPortrait")
+    values = dict(hero["widgets_values_named"])
+    assert list(values.values()) == hero["widgets_values"]
+    assert portrait.load_hero_document(document_text=values["document_text"])["name"] == "Liora Stern"
+    values.pop("control_after_generate")
+    graph = {}
+    for node in nodes.values():
+        inputs = {}
+        if node is hero:
+            inputs = values
+        elif node["type"] == "LoadImage":
+            inputs = {"image": node["widgets_values"][0]}
+        graph[str(node["id"])] = {"class_type": node["type"], "inputs": inputs}
+    for _, source, output, target, slot, kind in workflow["links"]:
+        name = nodes[target]["inputs"][slot]["name"]
+        if target == hero["id"]:
+            assert nodes[source]["type"] == "LoadImage" and output == 0 and kind == "IMAGE"
+        graph[str(target)]["inputs"][name] = [str(source), output]
+    assert {name for name in values if name.endswith("_image")} == {
+        "pose_image", "background_image", "expression_image", "clothing_image",
+    }
+    with patch.object(portrait, "_available_ollama_models", return_value=[values["ollama_model"]]), \
+         patch.dict(core_nodes.NODE_CLASS_MAPPINGS, {
+             "OnekoOllamaHeroPortrait": portrait.OnekoOllamaHeroPortrait, "PreviewAny": PreviewAny,
+         }):
+        valid, error, outputs, node_errors = asyncio.run(execution.validate_prompt("hero-images", graph, None))
+    assert valid and not node_errors, (error, node_errors)
+    assert len(outputs) == 4

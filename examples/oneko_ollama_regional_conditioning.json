@@ -1,0 +1,838 @@
+{
+  "id": "4b2fef4f-6e89-4059-bf59-7b94c443a4bd",
+  "revision": 0,
+  "last_node_id": 13,
+  "last_link_id": 15,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        40,
+        70
+      ],
+      "size": [
+        480,
+        88
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            6
+          ]
+        }
+      ],
+      "title": "Anima · Bildmodell",
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "anima-base-v1.0.safetensors",
+        "default"
+      ],
+      "widgets_values_named": {
+        "unet_name": "anima-base-v1.0.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        40,
+        230
+      ],
+      "size": [
+        480,
+        110
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 0,
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "Anima · Textencoder",
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen_3_06b_base.safetensors",
+        "stable_diffusion",
+        "default"
+      ],
+      "widgets_values_named": {
+        "clip_name": "qwen_3_06b_base.safetensors",
+        "type": "stable_diffusion",
+        "device": "default"
+      }
+    },
+    {
+      "id": 3,
+      "type": "EmptyImage",
+      "pos": [
+        40,
+        420
+      ],
+      "size": [
+        480,
+        135
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            2
+          ]
+        }
+      ],
+      "title": "Links · Farbreferenz für das erste Boot",
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "widgets_values": [
+        256,
+        256,
+        1,
+        15016746
+      ],
+      "widgets_values_named": {
+        "width": 256,
+        "height": 256,
+        "batch_size": 1,
+        "color": 15016746
+      }
+    },
+    {
+      "id": 4,
+      "type": "EmptyImage",
+      "pos": [
+        40,
+        635
+      ],
+      "size": [
+        480,
+        135
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            3
+          ]
+        }
+      ],
+      "title": "Rechts · Farbreferenz für das zweite Boot",
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "widgets_values": [
+        256,
+        256,
+        1,
+        1593048
+      ],
+      "widgets_values_named": {
+        "width": 256,
+        "height": 256,
+        "batch_size": 1,
+        "color": 1593048
+      }
+    },
+    {
+      "id": 5,
+      "type": "OnekoEmptyLatentAspectRatio",
+      "pos": [
+        40,
+        850
+      ],
+      "size": [
+        480,
+        275
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            9
+          ]
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "slot_index": 1,
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "slot_index": 2,
+          "links": [
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoEmptyLatentAspectRatio"
+      },
+      "widgets_values": [
+        "custom",
+        1.0,
+        1152,
+        768,
+        false,
+        1.0,
+        "auto",
+        1
+      ],
+      "widgets_values_named": {
+        "aspect_ratio": "custom",
+        "megapixels": 1.0,
+        "width": 1152,
+        "height": 768,
+        "swap_dimensions": false,
+        "scale_factor": 1.0,
+        "latent_format": "auto",
+        "batch_size": 1
+      }
+    },
+    {
+      "id": 6,
+      "type": "VAELoader",
+      "pos": [
+        1350,
+        520
+      ],
+      "size": [
+        380,
+        70
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            11
+          ]
+        }
+      ],
+      "title": "Anima · VAE",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "qwen_image_vae.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "qwen_image_vae.safetensors"
+      }
+    },
+    {
+      "id": 7,
+      "type": "OnekoOllamaRegionalConditioning",
+      "pos": [
+        620,
+        130
+      ],
+      "size": [
+        650,
+        995
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 1
+        },
+        {
+          "name": "references.image_1",
+          "type": "IMAGE",
+          "link": 2,
+          "shape": 7
+        },
+        {
+          "name": "references.image_2",
+          "type": "IMAGE",
+          "link": 3,
+          "shape": 7
+        },
+        {
+          "name": "mask_1",
+          "type": "MASK",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "mask_2",
+          "type": "MASK",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "scene_prompt",
+          "type": "STRING",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "region_1_prompt",
+          "type": "STRING",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "region_2_prompt",
+          "type": "STRING",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "link": 4,
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": 5,
+          "widget": {
+            "name": "height"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            7
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "slot_index": 1,
+          "links": [
+            8
+          ]
+        },
+        {
+          "name": "mask_1",
+          "type": "MASK",
+          "slot_index": 2,
+          "links": [
+            13
+          ]
+        },
+        {
+          "name": "mask_2",
+          "type": "MASK",
+          "slot_index": 3,
+          "links": []
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "slot_index": 4,
+          "links": []
+        },
+        {
+          "name": "region_1",
+          "type": "STRING",
+          "slot_index": 5,
+          "links": []
+        },
+        {
+          "name": "region_2",
+          "type": "STRING",
+          "slot_index": 6,
+          "links": []
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "slot_index": 7,
+          "links": [
+            15
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoOllamaRegionalConditioning"
+      },
+      "widgets_values": [
+        "Zwei kleine Ruderboote auf einem stillen See im Morgenlicht. Links ein Boot in der Farbe von Bild 1, rechts ein Boot in der Farbe von Bild 2. Zwischen den Booten glitzert das Wasser. Beide Boote sind vollständig zu sehen.",
+        "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+        "2 Bilder",
+        "Farbpalette",
+        "Region 1",
+        "Farbpalette",
+        "Region 2",
+        "",
+        "Links / Rechts",
+        1152,
+        768,
+        0.5,
+        0.12,
+        1.0,
+        1.0,
+        0.0,
+        1.0,
+        37,
+        "fixed",
+        "http://127.0.0.1:11434",
+        "8192",
+        0.3,
+        "Kompakt"
+      ],
+      "widgets_values_named": {
+        "instruction": "Zwei kleine Ruderboote auf einem stillen See im Morgenlicht. Links ein Boot in der Farbe von Bild 1, rechts ein Boot in der Farbe von Bild 2. Zwischen den Booten glitzert das Wasser. Beide Boote sind vollständig zu sehen.",
+        "ollama_model": "hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P",
+        "references": "2 Bilder",
+        "references.role_1": "Farbpalette",
+        "references.position_1": "Region 1",
+        "references.role_2": "Farbpalette",
+        "references.position_2": "Region 2",
+        "negative_prompt": "",
+        "orientation": "Links / Rechts",
+        "width": 1152,
+        "height": 768,
+        "split": 0.5,
+        "feather": 0.12,
+        "strength_1": 1.0,
+        "strength_2": 1.0,
+        "start_percent": 0.0,
+        "end_percent": 1.0,
+        "seed": 37,
+        "control_after_generate": "fixed",
+        "ollama_url": "http://127.0.0.1:11434",
+        "context_length": "8192",
+        "temperature": 0.3,
+        "detail_level": "Kompakt"
+      }
+    },
+    {
+      "id": 8,
+      "type": "KSampler",
+      "pos": [
+        1350,
+        70
+      ],
+      "size": [
+        380,
+        360
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 6
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 7
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 8
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 9
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            10
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "widgets_values": [
+        4711,
+        "fixed",
+        36,
+        4.5,
+        "er_sde",
+        "simple",
+        1.0
+      ],
+      "widgets_values_named": {
+        "seed": 4711,
+        "control_after_generate": "fixed",
+        "steps": 36,
+        "cfg": 4.5,
+        "sampler_name": "er_sde",
+        "scheduler": "simple",
+        "denoise": 1.0
+      }
+    },
+    {
+      "id": 9,
+      "type": "VAEDecode",
+      "pos": [
+        1810,
+        70
+      ],
+      "size": [
+        320,
+        65
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 10
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 11
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            12
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": [],
+      "widgets_values_named": {}
+    },
+    {
+      "id": 10,
+      "type": "PreviewImage",
+      "pos": [
+        1810,
+        220
+      ],
+      "size": [
+        660,
+        465
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 12
+        }
+      ],
+      "outputs": [],
+      "title": "Anima · Ergebnis",
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "widgets_values": [],
+      "widgets_values_named": {}
+    },
+    {
+      "id": 11,
+      "type": "MaskToImage",
+      "pos": [
+        1350,
+        700
+      ],
+      "size": [
+        380,
+        50
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            14
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MaskToImage"
+      },
+      "widgets_values": [],
+      "widgets_values_named": {}
+    },
+    {
+      "id": 12,
+      "type": "PreviewImage",
+      "pos": [
+        1350,
+        850
+      ],
+      "size": [
+        380,
+        275
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 14
+        }
+      ],
+      "outputs": [],
+      "title": "Region 1 · Weiß zeigt die volle Stärke",
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "widgets_values": [],
+      "widgets_values_named": {}
+    },
+    {
+      "id": 13,
+      "type": "PreviewAny",
+      "pos": [
+        1810,
+        780
+      ],
+      "size": [
+        660,
+        345
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 15
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "Szene, Regionen und Einstellungen",
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": [],
+      "widgets_values_named": {}
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      0,
+      7,
+      0,
+      "CLIP"
+    ],
+    [
+      2,
+      3,
+      0,
+      7,
+      1,
+      "IMAGE"
+    ],
+    [
+      3,
+      4,
+      0,
+      7,
+      2,
+      "IMAGE"
+    ],
+    [
+      4,
+      5,
+      1,
+      7,
+      8,
+      "INT"
+    ],
+    [
+      5,
+      5,
+      2,
+      7,
+      9,
+      "INT"
+    ],
+    [
+      6,
+      1,
+      0,
+      8,
+      0,
+      "MODEL"
+    ],
+    [
+      7,
+      7,
+      0,
+      8,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      8,
+      7,
+      1,
+      8,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      9,
+      5,
+      0,
+      8,
+      3,
+      "LATENT"
+    ],
+    [
+      10,
+      8,
+      0,
+      9,
+      0,
+      "LATENT"
+    ],
+    [
+      11,
+      6,
+      0,
+      9,
+      1,
+      "VAE"
+    ],
+    [
+      12,
+      9,
+      0,
+      10,
+      0,
+      "IMAGE"
+    ],
+    [
+      13,
+      7,
+      2,
+      11,
+      0,
+      "MASK"
+    ],
+    [
+      14,
+      11,
+      0,
+      12,
+      0,
+      "IMAGE"
+    ],
+    [
+      15,
+      7,
+      7,
+      13,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.58,
+      "offset": [
+        40,
+        40
+      ]
+    },
+    "frontendVersion": "1.61.13"
+  },
+  "version": 0.4
+}

@@ -122,6 +122,18 @@ test("profile and output affect the detail and fill hints, including after loadi
     assert.equal(fields.other_extension.callback, undefined);
 });
 
+test("regional target explains the shared SDXL encoders and the tag convention", () => {
+    const { fields, select } = settingsNode({target_profile: "Automatisch", detail_level: "Kompakt"});
+    assert.match(fields.target_profile.tooltip, /CLIP-L und CLIP-G ergeben SDXL/);
+    select("target_profile", "Pony V6");
+    assert.match(fields.target_profile.tooltip, /score_8_up/);
+    assert.match(fields.detail_level.tooltip, /8–14 Tags/);
+    select("target_profile", "Illustrious XL");
+    assert.match(fields.target_profile.tooltip, /Booru-Tags/);
+    select("target_profile", "SDXL");
+    assert.doesNotMatch(fields.detail_level.tooltip, /8–14 Tags/);
+});
+
 test("each role explains its features and use, without changing values or replacing callbacks", () => {
     let calls = 0;
     const rendered = [];
@@ -156,7 +168,10 @@ test("each role explains its features and use, without changing values or replac
             assert.match(features, /Augenformen/);
             assert.match(usage, /Position/);
         }
-        if (role === "Style") assert.match(usage, /Handlung/);
+        if (role === "Style") {
+            assert.match(usage, /Handlung/);
+            assert.match(features, /Bildmedium.*Zeichentechnik.*Ornamentik.*Formensprache/);
+        }
         if (role === "Person") assert.match(features, /Vorrang/);
         assert.deepEqual(rendered.at(-1), [node.id, widget.tooltip]);
         assert.equal(widget.value, role);
@@ -288,6 +303,66 @@ test("resizing preserves all surviving role and position pairs and the scene hei
     selector.value = 2;
     assert.deepEqual(node.size, [640, 740]);
     assert.deepEqual(node.widgets.slice(1).map(w => w.value), ["Person", "Links", "Kleidung", "Links"]);
+});
+
+test("style switches survive a reference count change without overriding loaded values", () => {
+    let loading = false;
+    let count = 0;
+    const node = {};
+    const selector = {
+        name: "references",
+        get value() { return count; },
+        set value(next) {
+            count = next;
+            node.widgets = [selector, { name: "style_medium", value: true },
+                { name: "style_technique", value: true }, { name: "style_ornaments", value: false },
+                { name: "style_shape_language", value: false }];
+        },
+    };
+    selector.value = 1;
+    preserveReferenceRoles(node, () => loading);
+    for (const widget of node.widgets.slice(1)) widget.value = !widget.value;
+    selector.value = 4;
+    assert.deepEqual(node.widgets.slice(1).map(w => w.value), [false, false, true, true]);
+    loading = true;
+    selector.value = 2;
+    assert.deepEqual(node.widgets.slice(1).map(w => w.value), [true, true, false, false]);
+});
+
+test("regional Sculpt retains independent settings and labels when the image count changes", () => {
+    let count = 0;
+    const node = { comfyDynamic: { dynamicCombo: { sculpt: { inputSpec: ["COMFY_DYNAMICCOMBO_V3", {
+        options: [{ key: "Manuell", inputs: { optional: {
+            positive_enabled: ["BOOLEAN", { display_name: "Positiv · Sculpt" }],
+            negative_intensity: ["FLOAT", { display_name: "Negativ · Intensität" }],
+        } } }],
+    }] } } } };
+    const mode = {
+        name: "sculpt",
+        get value() { return this.saved; },
+        set value(next) {
+            this.saved = next;
+            node.widgets = [selector, mode];
+            if (next === "Manuell") node.widgets.push({ name: "sculpt.positive_enabled", value: true },
+                { name: "sculpt.negative_intensity", value: 1 });
+        },
+    };
+    const selector = {
+        name: "references",
+        get value() { return count; },
+        set value(next) { count = next; mode.value = "Aus"; },
+    };
+    selector.value = 1;
+    preserveReferenceRoles(node, () => false);
+    mode.value = "Manuell";
+    mode.callback();
+    assert.equal(mode.label, "CLIP Sculpt");
+    assert.equal(node.widgets[2].label, "Positiv · Sculpt");
+    node.widgets[2].value = false;
+    node.widgets[3].value = 2.25;
+    selector.value = 4;
+    assert.deepEqual(node.widgets.slice(1).map(w => w.value), ["Manuell", false, 2.25]);
+    assert.equal(node.widgets[3].label, "Negativ · Intensität");
 });
 
 test("labels match the image number and legacy roles stay local to their own menu", () => {

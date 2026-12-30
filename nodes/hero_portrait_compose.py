@@ -8,7 +8,18 @@ import re
 import unicodedata
 
 from .hero_portrait_terms import parse_term_explanations, resolve_term
+from .ollama_prompt_refiner import _anima_tag_text, _join_positive_parts
 
+
+CAPTION_PROFILES = {"Anima": "anima", "MOSS-Image": "moss_image"}
+_ANIMA_CROP = {
+    "Nur Kopf": "face close-up", "Kopf und Schultern": "head and shoulders",
+    "Bis zum Bauch": "upper body", "Dreiviertel (bis Knie)": "cowboy shot", "Ganzer Körper": "full body",
+}
+_ANIMA_VIEW = {
+    "Dreiviertelansicht": "three-quarter view", "Frontal": "front view", "Profil": "profile",
+    "Von hinten": "from behind", "Leichte Untersicht": "low angle", "Leichte Aufsicht": "high angle",
+}
 
 # Conservative anatomical descriptions, separate from the imported hero data.
 # Amaunir: https://uhrwerk-verlag.de/myranor/
@@ -217,6 +228,8 @@ def build_portrait_plan(hero, task):
     term_notes = {}
     unresolved_terms = {}
     language = task.get("output_language", "English")
+    prompt_format = _selection(task, "prompt_format", "")
+    translate_colors = language == "English" and (prompt_format.startswith("Krea 2 ") or prompt_format in CAPTION_PROFILES)
     overrides = parse_term_explanations(task.get("term_explanations", ""))
 
     def resolve(identifier, value, kind):
@@ -322,8 +335,7 @@ def build_portrait_plan(hero, task):
                     fixed_translations[identifier] = resolved["translation"]
                 elif not resolved["note"]:
                     fix(identifier, value, _EQUIPMENT_EN)
-                    if (language == "English" and _selection(task, "prompt_format", "").startswith("Krea 2 ")
-                            and identifier not in fixed_translations):
+                    if translate_colors and identifier not in fixed_translations:
                         color, _, item = _text(value).casefold().partition(" ")
                         garment = _EQUIPMENT_EN.get(item, {"mantel": "coat", "umhang": "cloak"}.get(item))
                         stem = re.sub(r"e[rnms]?$", "", color)
@@ -350,6 +362,85 @@ def _join_fragments(parts, tags):
     return " ".join(part if part.endswith(("!", "?")) else f"{part}." for part in parts)
 
 
+def _caption_facts(facts, hint, german):
+    """Keep local age and color anchors together in the portrait description."""
+    parts = []
+    identity = facts.pop("identity", "").rstrip(".").replace("; ", ", ")
+    if identity:
+        if german:
+            identity = re.sub(r"^(Ein|Eine|Der|Die|Das) ", lambda m: m[0].lower(), identity)
+            identity = re.sub(r"^([^,]+), (weiblich|männlich)$", r"eine \2e Figur der Spezies \1", identity)
+        else:
+            identity = re.sub(r"^([^,]+), (female|male)$", r"a \2 \1", identity)
+            identity = re.sub(r"^(A|An|The) ", lambda m: m[0].lower(), identity)
+        if hint:
+            identity += ", " + hint[:1].lower() + hint[1:]
+        parts.append(("Zu sehen ist " if german else "The subject is ") + identity)
+    measurements = [facts.pop(key).replace("; ", ", ") for key in ("age", "build") if key in facts]
+    description = ""
+    if measurements:
+        description = ("Die Figur ist " if german else "The figure is ") + (" und " if german else " and ").join(measurements)
+    features = []
+    for key in ("eyes", "hair"):
+        if key in facts:
+            value = facts.pop(key)
+            if german:
+                value = value.replace("Augenfarbe: ", "die Augen sind ").replace("Haarfarbe: ", "das Haar ist ")
+            features.append(value)
+    if features and not german:
+        description += (", with " if description else "The figure has ") + " and ".join(features)
+    if description:
+        parts.append(description)
+    if features and german:
+        text = " und ".join(features)
+        parts.append(text[:1].upper() + text[1:])
+    parts.extend(facts.values())
+    return parts
+
+
+def _caption_equipment(items, german):
+    if german:
+        start = "Zur Ausrüstung gehört " if len(items) == 1 else "Zur Ausrüstung gehören "
+        return start + " und ".join(items)
+    phrases = []
+    for item in items:
+        if not re.match(r"(?:a|an|the|some|two|three|\d+)\b", item, re.I) and not re.search(
+            r"(?<!s)s$|\b(?:armo[u]?r|clothing|jewel(?:ry|lery)|equipment)\b", item, re.I
+        ):
+            item = ("an " if item[:1].lower() in "aeiou" else "a ") + item
+        phrases.append(item)
+    return "Visible equipment includes " + " and ".join(phrases)
+
+
+def _portrait_caption(profile, task, subject, setting, style, crop, view, german):
+    framing = _FRAMING[crop][german]
+    angle = _VIEW[view][german]
+    medium = _ART_STYLE[style][german]
+    style_tag = _ART_STYLE[style][0].partition(" with ")[0]
+    if german:
+        if style in ("Fantasy-Illustration", "Realistische Malerei", "Fotorealistisch", "Ölgemälde"):
+            medium = medium[:1].lower() + medium[1:]
+        style_text = f"Das Bild ist als {medium} gestaltet." if medium else ""
+        angle = angle.replace("Leichte ", "leichter ")
+        framing_text = f"Der Bildausschnitt zeigt ein {framing} in {angle}."
+        opening = " ".join(filter(None, (style_text, framing_text)))
+    else:
+        article = "An " if style_tag.lower().startswith(("a", "e", "i", "o", "u")) else "A "
+        technique = medium.partition(" with ")[2]
+        angle = angle.lower().removesuffix(" of the character")
+        style_text = f"The rendering uses {technique}." if technique else ""
+        framing_text = f"The composition is a {framing.lower()}."
+        medium_name = article + style_tag.lower() if medium else "The portrait"
+        opening = f"{medium_name} shows a single figure in a {angle}. {framing_text} {style_text}".strip()
+    if profile == "anima":
+        crop_tag = "head close-up" if crop == "Nur Kopf" and view == "Von hinten" else _ANIMA_CROP[crop]
+        tags = _anima_tag_text([
+            *task.get("anima_controls", ()), "solo", crop_tag, _ANIMA_VIEW[view], style_tag,
+        ])
+        return tags + "\n" + " ".join(filter(None, (subject, framing_text, setting, style_text)))
+    return _join_positive_parts(profile, opening, subject, setting)
+
+
 def compile_portrait(plan, localized, selected_equipment, embellishment, task, omitted_fact_ids=()):
     """Compose validated localized sources, plus local framing and style controls.
 
@@ -364,39 +455,65 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
     used_facts = [key for key in plan["character_ids"] if key not in omitted]
     used_equipment = [key for key in plan["equipment_ids"] if key in selected and key not in omitted]
     style = _selection(task, "art_style", "Fantasy-Illustration")
-    # Establish the visual medium before character/inventory details. These
-    # descriptive phrases also work with encoders that ignore prompt weights.
     prompt_format = _selection(task, "prompt_format", "Natürliche Sprache")
     is_krea = prompt_format.startswith("Krea 2 ")
+    profile = CAPTION_PROFILES.get(prompt_format)
     medium = _ART_STYLE[style][language_index]
-    parts = [] if is_krea else [medium]
+    crop = _selection(task, "framing", "Bis zum Bauch")
+    view = _selection(task, "view", "Dreiviertelansicht")
     hint = plan.get("species_hint", {}).get(language, "") if "identity" not in omitted else ""
-    for key in used_facts:
-        parts.append(localized[key])
-        if key == "identity" and hint:
-            parts.append(hint)
-    if used_equipment:
-        label = "Kleidung und Ausrüstung" if language == "German" else "Clothing and equipment"
+    if profile:
+        parts = _caption_facts({key: localized[key] for key in used_facts}, hint, language == "German")
+    else:
+        parts = [] if is_krea else [medium]
+        for key in used_facts:
+            parts.append(localized[key])
+            if key == "identity" and hint:
+                parts.append(hint)
+    has_outfit = "clothing" in plan["fields"]
+    if has_outfit:
+        outfit = localized["clothing"]
+        if profile:
+            outfit = ("Die Figur trägt " if language == "German" else "The figure wears ") + outfit
+        parts.append(outfit)
+    if used_equipment and profile:
+        parts.append(_caption_equipment([localized[key] for key in used_equipment], language == "German"))
+    elif used_equipment:
         if is_krea:
             label = "Die Figur trägt " if language == "German" else "Visible attire and equipment include "
+        elif has_outfit:
+            label = "Ausrüstung: " if language == "German" else "Equipment: "
         else:
-            label += ": "
+            label = "Kleidung und Ausrüstung: " if language == "German" else "Clothing and equipment: "
         parts.append(label + ", ".join(localized[key] for key in used_equipment))
-    elif _selection(task, "equipment_mode", "Sichtbare Ausrüstung") == "Ohne Ausrüstung":
-        parts.append("Schlichte angemessene Kleidung" if language == "German" else "Simple appropriate clothing")
+    elif not has_outfit and _selection(task, "equipment_mode", "Sichtbare Ausrüstung") == "Ohne Ausrüstung":
+        if profile:
+            parts.append("Die Figur trägt schlichte Kleidung" if language == "German" else "The figure wears simple clothing")
+        else:
+            parts.append("Schlichte angemessene Kleidung" if language == "German" else "Simple appropriate clothing")
     if "pose" in plan["fields"]:
         parts.append(localized["pose"])
-    for name, options, default in (
-        ("framing", _FRAMING, "Bis zum Bauch"),
-        ("view", _VIEW, "Dreiviertelansicht"),
-        ("expression", _EXPRESSION, "Aus Held und Pose"),
-    ):
-        if name == "expression" and _selection(task, "view", "Dreiviertelansicht") == "Von hinten":
-            continue
-        parts.append(options[_selection(task, name, default)][language_index])
+    if not profile:
+        parts.extend((_FRAMING[crop][language_index], _VIEW[view][language_index]))
+    if view != "Von hinten":
+        expression = localized.get("expression") or _EXPRESSION[_selection(task, "expression", "Aus Held und Pose")][language_index]
+        if profile and expression:
+            if "expression" in plan["fields"]:
+                expression = ("Das Gesicht zeigt " if language == "German" else "The face shows ") + expression
+            elif language == "German":
+                expression = "Ein " + expression[:1].lower() + expression[1:] + " ist zu erkennen"
+            else:
+                expression = f"The figure has a {expression.lower()}"
+        parts.append(expression)
+    if profile:
+        subject = _join_fragments(parts, False)
+        parts = []
     if "background" in plan["fields"]:
         parts.append(localized["background"])
-    parts.append(_LIGHTING[_selection(task, "lighting", "Passend zur Szene")][language_index])
+    lighting = _LIGHTING[_selection(task, "lighting", "Passend zur Szene")][language_index]
+    if profile and lighting:
+        lighting += " prägt die Szene" if language == "German" else " fills the scene"
+    parts.append(lighting)
     if "additional_details" in plan["fields"]:
         parts.append(localized["additional_details"])
     elif style == "Eigene Vorgabe":
@@ -406,6 +523,8 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
         parts.append(medium)
         parts = list(dict.fromkeys(part.strip().rstrip(".") for part in parts if part))
     positive = _join_fragments(parts, prompt_format == "Tags")
+    if profile:
+        positive = _portrait_caption(profile, task, subject, positive, style, crop, view, language == "German")
     negative = "mehrfach dargestellte Figur, Collage, Wasserzeichen" if language == "German" else "duplicate character, collage, watermark"
     if _selection(task, "framing", "Bis zum Bauch") == "Ganzer Körper":
         negative += ", abgeschnittene Füße" if language == "German" else ", cropped feet"
@@ -415,13 +534,17 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
     report = f"{len(used_facts)} Charakterangaben und {len(used_equipment)} Inventareinträge übernommen. Bildausschnitt und Blickwinkel lokal festgelegt. Bildstil: {style} (lokal)."
     if prompt_format == "Krea 2 Turbo":
         negative = ""
-    if is_krea:
+    if profile == "anima":
+        report += " Anima mit englischer Tagzeile und Porträtbeschreibung."
+    elif profile == "moss_image":
+        report += " MOSS-Image mit Bildaufbau, Figur und Umgebung."
+    elif is_krea:
         report += f" {prompt_format}, Motiv zuerst."
     elif style_negative:
         report += " Stilbeschreibung am Promptanfang; passende Stilausschlüsse im Negativ-Prompt."
-    if "pose" in plan["fields"]:
+    if "pose" in plan["fields"] and "pose" not in task.get("image_fields", ()):
         report += " Pose übernommen."
-    if "background" in plan["fields"]:
+    if "background" in plan["fields"] and "background" not in task.get("image_fields", ()):
         report += " Hintergrund übernommen."
     if hint:
         report += " Feste Speziesbeschreibung ergänzt."

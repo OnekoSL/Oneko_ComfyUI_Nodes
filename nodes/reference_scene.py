@@ -248,6 +248,24 @@ def _outside_literals(text, fix):
     return "".join(parts) + fix(text[start:])
 
 
+def translation_hints(instruction):
+    vocabulary = {"Strickjacke": "knitted cardigan", "Sternspange": "star hair clip",
+                  "Haarspange": "hair clip", "Rundhalsshirt": "crewneck shirt"}
+    plain = _LITERAL.sub(" ", instruction).casefold()
+    hints = [f"Translate {word} as {term}." for word, term in vocabulary.items() if word.casefold() in plain]
+    if re.search(r"\bfast\s+identisch(?:e[nrms]?)?\b", _NEGATIVE.sub(" ", plain)):
+        hints.append("Translate fast identisch as nearly identical.")
+    return hints
+
+
+def clean_outfit(text):
+    def fix(part):
+        part = re.sub(r"\b(s)(?:0lee?|le)ve(d|s)?\b", r"\1leeve\2", part, flags=re.I)
+        return re.sub(r"\ba (?=(?:(?:round|black|thin|wire[ -]framed|circular) ){0,4}(?:eye)?glasses\b)",
+                      "", part, flags=re.I)
+    return _outside_literals(text, fix)
+
+
 def clean_translation(text, instruction):
     """Repair known false friends only if requested. Leave lettering and artist handles intact."""
     source = target_clause(instruction, None)
@@ -259,7 +277,8 @@ def clean_translation(text, instruction):
     positive = _NEGATIVE.sub(" ", source)
     ears, crouch = _EARS.search(positive), _CROUCH.search(positive)
     midnight = _midnight(source)
-    if not (ears or crouch or midnight):
+    almost = re.search(r"\bfast (?:identisch|gleich|ähnlich)\w*", source)
+    if not (ears or crouch or midnight or almost):
         return text
 
     def fix(part):
@@ -270,6 +289,8 @@ def clean_translation(text, instruction):
             part = _BAD_EARS.sub("pointed ears", part)
         if midnight:
             part = _NIGHT.sub("midnight", part)
+        if almost:
+            part = re.sub(r"\bfast (?=identical\b)", "nearly ", part, flags=re.I)
         return part
 
     return _outside_literals(text, fix)

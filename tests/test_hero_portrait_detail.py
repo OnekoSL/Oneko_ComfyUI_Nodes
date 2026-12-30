@@ -71,7 +71,10 @@ def test_detail_and_glossary_widgets_follow_all_existing_optional_inputs():
         "output_language", "ollama_url", "ollama_model", "seed", "temperature", "top_p",
         "context_length", "timeout_seconds", "unload_after_run",
     ]
-    assert optional == ["document_path", "document_text", "hero_name", "prompt_detail", "term_explanations"]
+    assert optional == [
+        "document_path", "document_text", "hero_name", "prompt_detail", "term_explanations",
+        "pose_image", "background_image", "expression_image", "clothing_image",
+    ]
     inputs = {item.id: item for item in definition.inputs}
     assert inputs["prompt_detail"].options == ["Kompakt", "Ausführlich", "Sehr ausführlich"]
     assert inputs["prompt_detail"].default == "Ausführlich"
@@ -85,7 +88,7 @@ def test_detail_and_glossary_widgets_follow_all_existing_optional_inputs():
 
 def test_native_validation_accepts_old_api_prompt_without_new_optional_fields():
     inputs = {item.id: item.default for item in schema().inputs
-              if item.id not in ("prompt_detail", "term_explanations")}
+              if not item.optional or item.id in ("document_path", "document_text", "hero_name")}
     inputs["document_text"] = HERO_XML
     graph = {
         "1": {"class_type": "OnekoOllamaHeroPortrait", "inputs": inputs},

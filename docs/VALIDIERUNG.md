@@ -1,5 +1,15 @@
 # Validierungsstand
 
+## Release 0.11.0 — 30.12.2026
+
+Unter ComfyUI 0.50.0 und Python 3.12.10 bestanden **2.343 Python-Tests und 123 Untertests** sowie **108 JavaScript-Tests**. Zwei Tests für symbolische Links wurden wegen der Windows-Berechtigungen übersprungen. Der optionale CUDA-Test mit großem Speicherbedarf blieb ausgeschaltet.
+
+Die [Tests der Regional-Node](../tests/test_ollama_regional_conditioning.py) prüfen unter anderem Masken, Sampling-Zeitfenster, externe Texte und getrennte CLIP-Sculpt-Einstellungen. Weitere Tests decken die [XL-Profile](../tests/test_ollama_regional_xl.py), die [Zuordnung der Mimik](../tests/test_ollama_regional_expression.py) und die [Bildeingänge für Heldenporträts](../tests/test_ollama_hero_portrait.py) ab.
+
+Beim Vergleich von zwei Personen mit unterschiedlicher Mimik kamen Anima, Krea 2 und MOSS mit je einem Finetune und den Seeds 4711 und 8246 zum Einsatz. Bei identischen Referenzbildern und Sampling-Einstellungen zwinkerte mit der bisherigen Promptaufbereitung in drei von sechs Bildern ausschließlich die gewünschte Person. Mit **Mimik absichern** waren es fünf von sechs. Krea 2 erreichte zwei statt null Treffer, MOSS zwei statt einen und Anima einen statt zwei. Bei MOSS war die Augenseite zweimal gespiegelt. Die Wertung berücksichtigt, welche Person zwinkert. Die kleine Stichprobe erlaubt keine allgemeine Rangfolge der Modelle.
+
+Eine separate Sichtprüfung mit einem lokalen Qwen3.5-9B-Vision-Modell umfasste 36 gezeichnete Gesichtsausdrücke. Nach der Überarbeitung der Textaufbereitung wurden die gespeicherten Beobachtungen erneut verarbeitet. 22 Kopftexte trafen den Hauptausdruck, zehn enthielten einzelne passende Merkmale und vier verfehlten ihn. Diese Prüfung betrifft die Texte. Die 36 Motive wurden dafür nicht einzeln gerendert.
+
 ## Release 0.10.0 — 27.12.2026
 
 Unter ComfyUI 0.50.0 und Python 3.12.10 bestanden **2.185 Python-Tests und 123 Untertests** sowie **105 JavaScript-Tests**. Zwei Tests für symbolische Links wurden wegen der Windows-Berechtigungen übersprungen. Der optionale CUDA-Test mit großem Speicherbedarf blieb ausgeschaltet.
