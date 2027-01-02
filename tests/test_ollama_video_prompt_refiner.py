@@ -360,6 +360,7 @@ class OllamaVideoPromptRefinerTests(unittest.TestCase):
             self.node.refine(**_kwargs())
 
         self.assertEqual(request.call_count, 2)
+        self.assertEqual([call.args[3] for call in request.call_args_list], [17, 18])
 
     def test_review_pass_does_not_request_correction(self):
         kwargs = _kwargs(pipeline_mode="review")

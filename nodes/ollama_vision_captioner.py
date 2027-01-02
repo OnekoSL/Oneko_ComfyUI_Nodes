@@ -18,6 +18,7 @@ try:
         _available_ollama_models,
         _normalize_context_length,
         _normalize_generate_url,
+        _offset_ollama_seed,
         _strip_reasoning_blocks,
         _unload_after_run,
     )
@@ -28,6 +29,7 @@ except ImportError:
         _available_ollama_models,
         _normalize_context_length,
         _normalize_generate_url,
+        _offset_ollama_seed,
         _strip_reasoning_blocks,
         _unload_after_run,
     )
@@ -623,7 +625,7 @@ class OnekoOllamaVisionCaptioner:
                     ollama_model,
                     _build_repair_prompt(raw_response) + ("\n" + prompt if caption_mode == "krea2" else ""),
                     image_b64 if caption_mode == "krea2" else None,
-                    int(seed) + 1,
+                    _offset_ollama_seed(seed),
                     0.0,
                     1.0,
                     timeout_seconds,

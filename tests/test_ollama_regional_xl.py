@@ -123,13 +123,13 @@ def test_xl_placed_styles_follow_scores_and_stay_local(monkeypatch, clip):
     assert "filigree" not in scene + left + right
 
 
-def test_xl_synthesis_retries_prose_with_same_seed(monkeypatch, clip):
+def test_xl_synthesis_retries_prose_with_next_seed(monkeypatch, clip):
     post = Mock(side_effect=[response(body_1="She wears a black dress."), response()])
     monkeypatch.setattr(reference, "_post_chat", post)
     monkeypatch.setattr(reference, "_unload_ollama_model", Mock())
     out = Regional.execute(clip, "Paar", "test", {}, width=64, height=48, target_profile="Illustrious XL", seed=41)
     assert out.result[5] == "blue striped shirt, round black glasses"
-    assert [args[1]["options"]["seed"] for args, _ in post.call_args_list] == [41, 41]
+    assert [args[1]["options"]["seed"] for args, _ in post.call_args_list] == [41, 42]
 
 
 def test_xl_dupes_are_removed_before_separate_masks_and_overrides(monkeypatch, clip):

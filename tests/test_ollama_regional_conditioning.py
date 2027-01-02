@@ -378,10 +378,10 @@ def test_style_widgets_are_optional_and_appended_in_both_schemas(monkeypatch):
     for node in (Regional, reference.OnekoOllamaReferencePrompt):
         opts = node.INPUT_TYPES()["optional"]
         keys = ["style_medium", "style_technique", "style_ornaments", "style_shape_language"]
-        tail = keys + (["sculpt", "target_profile", "protect_expression"] if node is Regional else [])
+        tail = keys + (["sculpt", "target_profile"] if node is Regional else []) + ["protect_expression"]
         assert list(opts)[-len(tail):] == tail
         assert [opts[key][1]["default"] for key in keys] == [True, True, False, False]
-    assert Regional.INPUT_TYPES()["optional"]["protect_expression"][1]["default"] is True
+        assert opts["protect_expression"][1]["default"] is True
 
 
 def test_sculpt_is_optional_and_dynamic_with_two_distinct_defaults():

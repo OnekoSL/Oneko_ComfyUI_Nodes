@@ -119,7 +119,7 @@ def test_fifth_output_uses_selected_source_hero_not_ollama_name(collection_path)
                 document_path=collection_path, hero_name=hero_name,
                 output_language="Deutsch", ollama_model="translator-only:latest",
             ).result
-            assert len(result) == 5
+            assert len(result) == 7
             assert json.loads(result[2])["name"] == hero_name
             assert result[4] == expected
         assert request.call_count == 2

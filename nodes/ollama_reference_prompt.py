@@ -29,6 +29,7 @@ from .ollama_prompt_refiner import (
     _validate_krea2_scene,
     _moss_visible_literals,
     _normalize_generate_url,
+    _offset_ollama_seed,
     _ollama_model_capabilities,
     _ollama_model_names,
     _spatial_fallback_text,
@@ -47,6 +48,7 @@ DEFAULT_TOP_P = 0.95
 DEFAULT_TOP_K = 64
 DEFAULT_DETAIL = "Ausführlich"
 MAX_SOCKETS = 16
+MAX_REFERENCE_SEED = 0x7FFFFFFFFFFFFFFF
 TIMEOUT_SECONDS = 240
 OUTPUT_MODES = ("Prompt", "Präprompt", "Beides")
 FILL_MODES = ("Nur Vorgaben", "Alle Felder ergänzen")
@@ -78,8 +80,9 @@ ROLE_GUIDANCE = {
     "Bildaufbau": "Only composition: framing, balance, negative space, spatial layers and visual hierarchy. "
                   "Describe the layout independently of the depicted objects.",
 }
-ATTRIBUTE_ROLES = {"Farbpalette", "Licht", "Pose", "Kameraperspektive", "Bildaufbau"}
+ATTRIBUTE_ROLES = {"Farbpalette", "Licht", "Kameraperspektive", "Bildaufbau"}
 PORTRAIT_ROLES = {"Person", "Gesicht"}
+EMPTY_OBSERVATIONS = frozenset({"", "none", "n/a", "unknown", "not visible", "unclear", "null"})
 PERSON_DETAILS = {"Gesicht": "facial features", "Gesichtsausdruck": "facial expression",
                   "Kleidung": "clothes and accessories", "Pose": "pose and gesture"}
 NOTE_DETAIL = {
@@ -146,7 +149,7 @@ RESPONSE_FIELDS = {
     "preprompt": {key: {"type": "string"} for key in REFINER_KEYS},
     "both": {key: {"type": "string"} for key in OUTPUT_KEYS},
 }
-RESPONSE_FIELDS["regional_expression"] = {**RESPONSE_FIELDS["expression"], **expression.REGIONAL_FIELDS}
+RESPONSE_FIELDS["regional_expression"] = {**RESPONSE_FIELDS["expression"], **expression.MOVEMENT_FIELDS}
 LIGHT_AND_COLOR_TERMS = frozenset(
     "licht lichtführung lichtrichtung lichtstimmung beleuchtung farbe farben farbpalette farbgebung farbstimmung "
     "light lighting illumination color colors colour colours palette".split()
@@ -342,7 +345,7 @@ def _opening_sentence(prompt):
 
 def _observe_reference(label, role, frame, instruction, ollama_url, model, options, placement=None,
                        *, pose_positions=(), krea_scene=False, timeout_seconds=TIMEOUT_SECONDS, guidance="",
-                       paired=False, regional_expression=False):
+                       paired=False, regional_expression=False, seed_max=MAX_REFERENCE_SEED):
     note = {"image": label, "role": role}
     focus = ROLE_GUIDANCE.get(role)
     if focus:
@@ -383,6 +386,14 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
             "In each position field describe only stance and facing direction in a short English phrase. "
             "Omit appearance and scenery. Leave unmatched positions empty."
         )
+    elif role == "Pose":
+        field = "pose"
+        observation = (
+            "Describe only the principal figure's pose in English. " + focus +
+            " Give up to six distinct observations, at most 35 words total. In seen_on name the body part. "
+            "In attribute describe its position or action as a self-contained phrase. Mention each action once. "
+            "Omit clothing and scenery. Put any props in source_only. Use an empty list if no pose is visible."
+        )
     elif role in PORTRAIT_ROLES:
         # Source outfits easily override an explicitly requested costume in the final prompt.
         # Limit the model's output fields before the scene is composed.
@@ -418,7 +429,7 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
             + focus
         )
         if regional_expression:
-            observation += "\n" + expression.REGIONAL_OBSERVE
+            observation += "\n" + expression.OBSERVE_MOVEMENT
     elif role == "Style":
         field = "style"
         observation = style.OBSERVE + "\n" + focus
@@ -429,9 +440,6 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
             "in seen_on and the transferable characteristic alone in attribute. The attribute must stand on its "
             "own in another scene without naming the source subject, objects or location. "
         ) + (focus or "For color give color names. For lighting give direction, softness, highlights and shadows.")
-        if role == "Pose":
-            observation += (" Describe a single figure's posture and gestures. If multiple figures are visible, "
-                            "use only the principal figure. Keep its limbs and actions together.")
     else:
         field = "details"
         observation = (
@@ -469,8 +477,10 @@ def _observe_reference(label, role, frame, instruction, ollama_url, model, optio
     assigned = "portrait" if field == "portrait" else role
     message = {"role": "user", "images": [image], "content": observation + "\nAssigned role: " + assigned}
     try:
-        details = _chat_text(ollama_url, model, message, field, {**options, "num_predict": 1536},
-                             pose_positions=pose_positions, timeout_seconds=timeout_seconds, paired=paired)
+        budget = 512 if field == "pose" else 1536
+        details = _chat_text(ollama_url, model, message, field, {**options, "num_predict": budget},
+                             pose_positions=pose_positions, timeout_seconds=timeout_seconds, paired=paired,
+                             seed_max=seed_max)
         if field in ("expression", "regional_expression") and isinstance(details, dict) and details:
             shapes = reference_face_shapes.inspect_face(_image_tensor_to_pil(frame))
             if shapes:
@@ -502,7 +512,7 @@ def _omit_source_beard(instruction, placement):
 
 
 def _observe_scene(frames, instruction, url, model, options, *, krea_scene=False, skipped=None, paired=False,
-                   expressions=None):
+                   expressions=None, detailed_faces=False):
     # Read all destinations first. A shared pose can be wired before the portraits.
     positions = {pos for _, role, _, pos in frames if pos and role in PORTRAIT_ROLES}
     fixed_poses = {pos for _, role, _, pos in frames if role == "Pose" and pos}
@@ -510,10 +520,11 @@ def _observe_scene(frames, instruction, url, model, options, *, krea_scene=False
     notes = []
     for label, role, frame, placement in frames:
         shared = role == "Pose" and not placement and len(destinations) > 1 and not paired
-        fixed_face = expressions is not None and role == "Gesichtsausdruck" and placement in expressions.sides
+        detailed_face = role == "Gesichtsausdruck" and (
+            detailed_faces or (expressions is not None and placement in expressions.sides))
         note = _observe_reference(label, role, frame, instruction, url, model, options, placement,
                                   pose_positions=destinations if shared else (), krea_scene=krea_scene,
-                                  paired=paired, regional_expression=fixed_face)
+                                  paired=paired, regional_expression=detailed_face)
         if role in PORTRAIT_ROLES and isinstance(note["details"], dict) and _omit_source_beard(instruction, placement):
             note["details"].pop("facial_hair", None)
         if role == "Gesichtsausdruck" and not note["details"]:
@@ -669,13 +680,19 @@ def _contains_phrase(text, phrase):
     return False
 
 
-def _missing_phrases(result, phrases):
+def _missing_phrases(result, phrases, *, compact_positions=False):
     if not phrases or not result:
         return []
     fields = result if isinstance(result, dict) else {"prompt": result}
     missing = []
     prompt = fields.get("prompt", "")
     sections = scene_text.caption_sections(prompt)
+    if compact_positions and prompt and not sections:
+        # Short captions can use "left ... , right ..." instead of full sentences.
+        clauses = list(scene_text.placed_clauses(prompt))
+        if {pos for pos, _ in clauses} >= {"left", "right"}:
+            sections = {side: " ".join(text for pos, text in clauses if pos == side)
+                        for side in ("left", "right")}
     for item in phrases:
         written = isinstance(item, scene_text.Cue)
         pos, phrase = (item.position, item.phrase) if written else item
@@ -698,8 +715,12 @@ def _missing_phrases(result, phrases):
 
 
 def _scene_message(instruction, notes, target_profile, guidance, output_mode="Prompt", fill_mode="Nur Vorgaben",
-                   detail_level=DEFAULT_DETAIL, *, phrases=(), cues=(), separate_styles=None):
+                   detail_level=DEFAULT_DETAIL, *, phrases=(), cues=(), separate_styles=None, reserved_faces=()):
     parts = []
+    if reserved_faces:
+        # Keep the destinations for the output schema, but don't ask the writer
+        # to invent content for empty face observations.
+        notes = [n for n in notes if not (n["role"] == "Gesichtsausdruck" and n.get("placement") in reserved_faces)]
     styles = [n for n in notes if n["role"] == "Style"]
     global_styles = [n["details"] for n in styles if not n.get("placement")]
     if styles or separate_styles:
@@ -726,7 +747,7 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
                      "original language, spelling, spacing, punctuation and line breaks. Preserve it in each "
                      "active output (finished prompt and/or scene notes).")
     if output_mode != "Präprompt":
-        if separate_styles:
+        if separate_styles or (reserved_faces and target_profile == "anima"):
             convention = style.CAPTION
         elif styles and target_profile == "krea2":
             convention = "Krea 2: " + krea2.STYLE_CAPTION
@@ -854,11 +875,23 @@ def _scene_message(instruction, notes, target_profile, guidance, output_mode="Pr
                      "Integrate them naturally in each active output, without copying instructions or labels.\n" +
                      "\n".join(f"Keep {cue.phrase}" + (f" for the {cue.position} figure." if cue.position else ".")
                                for cue in cues))
+    if reserved_faces:
+        exceptions = " or provided by the remaining observations" if notes else ""
+        guard = ("Translate the supplied scene faithfully. Facial expressions will be added separately. "
+                 f"Leave them out unless explicitly written{exceptions}. "
+                 "Preserve identities, poses, setting, clothing, accessories and style. Include each specified item "
+                 "with its owner in the finished prompt itself and in the matching notes. "
+                 "Do not invent props, actions, clothes, rendering styles, artists, scores or camera details.")
+        if not separate_styles:
+            guard = " ".join([guard, *scene_text.translation_hints(instruction)])
+        parts.append(guard)
     return {"role": "user", "content": "\n\n".join(parts)}
 
 
 class _CombinedResponseTruncated(RuntimeError):
-    pass
+    def __init__(self, message, seed):
+        super().__init__(message)
+        self.retry_seed = _offset_ollama_seed(seed, maximum=MAX_REFERENCE_SEED)
 
 
 def _check_gesture_owners(ollama_url, model, message, options, disputed):
@@ -925,8 +958,6 @@ def _read_poses(result, positions):
 
 def _read_response(answer, field, nonempty, pose_positions=()):
     if answer.get("done_reason") == "length":
-        if field == "both":
-            raise _CombinedResponseTruncated("Kombinierte Ausgabe abgeschnitten")
         raise ValueError("Ollama hat das Tokenlimit der Antwort erreicht")
     result = json.loads(answer["message"]["content"])
     if not isinstance(result, dict):
@@ -963,12 +994,12 @@ def _read_response(answer, field, nonempty, pose_positions=()):
                             break
                 continue
             optional = key in {"facial_hair", "intensity", "face_marks", "landmark", "time_of_day"} or (
-                field == "regional_expression" and key in expression.REGIONAL_FIELDS)
+                field == "regional_expression" and key in expression.MOVEMENT_FIELDS)
             value = result.get(key, "") if optional else result[key]
             if not isinstance(value, str):
                 raise ValueError(f"invalid {field} field {key}")
             value = value.strip()
-            if value.casefold() in {"none", "n/a", "unknown", "not visible", "unclear", "null"}:
+            if value.casefold() in EMPTY_OBSERVATIONS:
                 continue
             if "enum" in spec:
                 value = value.casefold()
@@ -981,7 +1012,7 @@ def _read_response(answer, field, nonempty, pose_positions=()):
         if field == "background" and not features:
             raise ValueError("Keine Umgebungsmerkmale erkannt")
         return features
-    if field == "attributes":
+    if field in ("attributes", "pose"):
         facts = result["details"]
         if not isinstance(facts, list) or not all(isinstance(f, dict) and isinstance(f.get("attribute"), str)
                                                    for f in facts):
@@ -1139,10 +1170,41 @@ def _qwen_response(url, payload, timeout_seconds):
     return {**result, "message": {"content": result.get("response", "")}}
 
 
+def _pose_properties(*, compact=False):
+    # Keep the attribute format, but bound both the list and each string for a single figure.
+    item = RESPONSE_FIELDS["attributes"]["details"]["items"]
+    return {
+        "source_only": {"type": "string", "enum": [""]} if compact else {"type": "string", "maxLength": 64},
+        "details": {
+            "type": "array", "maxItems": 2 if compact else 6,
+            "items": {**item, "properties": {
+                "seen_on": {"type": "string", "maxLength": 24},
+                "attribute": {"type": "string", "maxLength": 80 if compact else 120},
+            }},
+        },
+    }
+
+
+def _compact_pose_request(payload):
+    # Replace the original instructions so that a looping response cannot simply resume.
+    messages = payload["messages"]
+    retry = {**messages[-1], "content": (
+        "Describe only the main figure's stance and most important gesture in English. "
+        "Use at most two entries. In seen_on name the body part. In attribute describe the body part and "
+        "its position in at most ten words. Omit objects, clothes, expression and setting. Leave source_only empty. "
+        "No repetitions. If no pose is visible, return an empty list.\nAssigned role: Pose"
+    )}
+    return {**payload, "messages": [*messages[:-1], retry],
+            "format": {**payload["format"], "properties": _pose_properties(compact=True)},
+            "options": {**payload["options"], "num_predict": 192}}
+
+
 def _chat_text(ollama_url, model, message, field, options, *, system=None, max_chars=None, nonempty=(), empty=(),
                postprocess=None, pose_positions=(), compact_notes=False, timeout_seconds=TIMEOUT_SECONDS,
-               paired=False, separate_style=False):
-    if field == "poses":
+               paired=False, separate_style=False, seed_max=MAX_REFERENCE_SEED):
+    if field == "pose":
+        properties = _pose_properties()
+    elif field == "poses":
         properties = {"gestures": {"type": "array", "items": {
             "type": "object",
             "properties": {"owner": {"type": "string", "enum": list(pose_positions)},
@@ -1175,24 +1237,45 @@ def _chat_text(ollama_url, model, message, field, options, *, system=None, max_c
     raw = (paired or separate_style or field == "style") and model.casefold() == "qwen3-vl:4b"
     post = _qwen_response if raw else _post_chat
     for attempt in range(2):
+        # Only the failed request advances. Preserve any revised budget and leave sibling calls alone.
+        if attempt and "seed" in options:
+            next_seed = _offset_ollama_seed(options["seed"], maximum=seed_max)
+            payload = {**payload, "options": {**payload["options"], "seed": next_seed}}
         try:
             answer = post(url, payload, timeout_seconds)
         except RuntimeError as error:
             # Ollama may abort a looping JSON response before returning done_reason.
-            # Only this specific generation failure is recoverable. Preserve the seed.
+            # Only this specific generation failure is recoverable.
             if "token repeat limit reached" not in str(error).casefold():
                 raise
             if field == "both":
-                raise _CombinedResponseTruncated("Kombinierte Ausgabe wiederholt sich") from error
+                raise _CombinedResponseTruncated("Kombinierte Ausgabe wiederholt sich",
+                                                 payload["options"].get("seed", 0)) from error
             if attempt:
                 raise
+            if field == "pose":
+                payload = _compact_pose_request(payload)
+                continue
             retry = {**message, "content": message["content"] +
                      "\nReturn each field once. Use brief, concrete phrases without repeating words or punctuation."}
             payload = {**payload, "messages": [*messages[:-1], retry]}
             continue
+        if field == "both" and answer.get("done_reason") == "length":
+            raise _CombinedResponseTruncated("Kombinierte Ausgabe abgeschnitten", payload["options"].get("seed", 0))
         try:
             result = _read_response(answer, field, nonempty, pose_positions)
             # Some compatible servers ignore JSON schema constraints.
+            if field == "pose":
+                limits = payload["format"]["properties"]["details"]
+                length = limits["items"]["properties"]["attribute"]["maxLength"]
+                if len(result) > limits["maxItems"] or any(len(text) > length for text in result):
+                    raise ValueError("Zu viele oder zu lange Posenmerkmale")
+                result = [text for text in result if text.rstrip(" .,;").casefold() not in EMPTY_OBSERVATIONS]
+            elif field == "details" and result.rstrip(" .,;").casefold() in EMPTY_OBSERVATIONS:
+                result = ""
+            if field in ("pose", "details") and not result and not attempt:
+                # Missing evidence is not a truncation. Retry with the full detail budget.
+                continue
             for key in empty:
                 result[key] = ""
             return postprocess(result, retry=bool(attempt)) if postprocess else result
@@ -1202,12 +1285,15 @@ def _chat_text(ollama_url, model, message, field, options, *, system=None, max_c
                     # Preserve the remaining references and report the unreadable expression in _observe_scene.
                     return {}
                 raise RuntimeError(f"Ollama {model} – ungültige Antwort für {field} auch nach Korrektur: {error}") from error
+            if field == "pose":
+                payload = _compact_pose_request(payload)
+                continue
             if answer.get("done_reason") == "length":
                 available = options["num_ctx"] - (answer.get("prompt_eval_count") or 0)
                 budget = min(available, options["num_predict"] * 2)
                 if budget > options["num_predict"]:
                     payload = {**payload, "options": {**options, "num_predict": budget}}
-                # Repeating the same request and seed with more tokens can repeat the same loop.
+                # Shorter schemas help if the model loops even with a different seed.
                 if field == "preprompt":
                     compact = {
                         key: spec if key in empty or "maxLength" in spec else
@@ -1270,7 +1356,7 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                                default="z_image"),
                 io.DynamicCombo.Input("references", display_name="Bildeingänge",
                                       options=[_reference_option(n) for n in counts]),
-                io.Int.Input("seed", default=0, min=0, max=0x7fffffffffffffff,
+                io.Int.Input("seed", default=0, min=0, max=MAX_REFERENCE_SEED,
                              control_after_generate=io.ControlAfterGenerate.fixed),
                 io.String.Input("ollama_url", default=DEFAULT_OLLAMA_URL, advanced=True,
                                 tooltip="Basisadresse des lokalen Ollama-Servers."),
@@ -1295,6 +1381,11 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                                tooltip="Nur Vorgaben lässt unbelegte Bereiche leer. Alle Felder ergänzen fügt "
                                        "passende Umgebung und Gestaltung hinzu. Gilt für Präprompt und Beides."),
                 *style.inputs(),
+                io.Boolean.Input("protect_expression", display_name="Mimik absichern", optional=True, default=True,
+                                 tooltip="Für Gesichtsausdruck. Prüft beide Augen, Brauen, Lippen, Zähne und "
+                                         "Mundwinkel einzeln. Bei einer Vorlage pro Position ergänzt die Node "
+                                         "die Mimik nach der Szene. Anima, Krea 2 und MOSS prüfen dabei auch "
+                                         "Kleidung und Accessoires aus dem Szenentext."),
             ],
             outputs=[io.String.Output(key, display_name=key) for key in OUTPUT_KEYS],
         )
@@ -1309,7 +1400,8 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                 ollama_url=DEFAULT_OLLAMA_URL, context_length="8192", temperature=DEFAULT_TEMPERATURE,
                 top_p=DEFAULT_TOP_P, top_k=DEFAULT_TOP_K, detail_level=DEFAULT_DETAIL,
                 output_mode=OUTPUT_MODES[0], fill_mode=FILL_MODES[0], style_medium=True, style_technique=True,
-                style_ornaments=False, style_shape_language=False, *, _regional_axes=None, _regional_expressions=None):
+                style_ornaments=False, style_shape_language=False, protect_expression=True, *,
+                _regional_axes=None, _regional_expressions=None):
         frames = list(_reference_frames(references))
         instruction = instruction.strip()
         if not instruction and not frames:
@@ -1351,7 +1443,7 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
         selection = style.Selection(style_medium, style_technique, style_ornaments, style_shape_language)
         cues = tuple(dict.fromkeys(scene_text.written_cues(instruction)))
 
-        def compose(mode, notes, refiner_inputs=None):
+        def compose(mode, notes, refiner_inputs=None, *, request_seed=seed):
             field = {"Prompt": "prompt", "Präprompt": "preprompt", "Beides": "both"}[mode]
             system = (
                 "Return a single JSON object in English with these string fields: " + ", ".join(RESPONSE_FIELDS[field]) + ". "
@@ -1369,7 +1461,7 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                 system += " Keep the action, subjects and positions in the compact output."
             phrases = list(_reference_phrases(instruction, notes)) if not (requested_length or max_chars) else []
             request = _scene_message(instruction, notes, target_profile, guidance, mode, fill_mode, detail_level,
-                                     phrases=phrases, cues=cues, separate_styles=styles)
+                                     phrases=phrases, cues=cues, separate_styles=styles, reserved_faces=locked_faces)
             if refiner_inputs:
                 request["content"] += ("\n\nMatch the composition of these scene notes in the finished prompt:\n"
                                        + json.dumps(refiner_inputs, ensure_ascii=False))
@@ -1384,6 +1476,15 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
             draft = None
             missing = []
             score = None
+
+            def written_gaps(result):
+                if not locked_faces or not result:
+                    return [] if requested_length or max_chars else _missing_phrases(result, cues)
+                gaps = _missing_phrases(result, (*cues, *accessories), compact_positions=True)
+                prompt = result if isinstance(result, str) else result.get("prompt")
+                if prompt:
+                    gaps.extend(f'prompt "{word}"' for word in missing_details(instruction, prompt))
+                return gaps
 
             def finish(value, *, retry):
                 nonlocal draft, missing, score
@@ -1409,7 +1510,11 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                         krea2.validate("\n".join(result[key] for key in REFINER_KEYS), notes[0]["details"])
                 # This check is advisory. Spend at most the existing text retry and retain
                 # the validated draft if the correction fails or loses more information.
-                requested = [] if requested_length or max_chars else _missing_phrases(result, cues)
+                if locked_faces and result:
+                    fields = result if isinstance(result, dict) else {"prompt": result}
+                    scene_text.clean_face_scene(fields, accessories)
+                    result = fields["prompt"] if isinstance(result, str) else fields
+                requested = written_gaps(result)
                 gaps = _missing_phrases(result, phrases)
                 # Never trade a written requirement for several more reference details.
                 current = (len(requested), len(gaps))
@@ -1425,7 +1530,7 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
 
             try:
                 result = _chat_text(ollama_url, ollama_model, request, field,
-                                    {**options, "num_predict": 1400 if field == "prompt" else 2600},
+                                    {**options, "seed": request_seed, "num_predict": 1400 if field == "prompt" else 2600},
                                     system=system, max_chars=max_chars if mode != "Präprompt" else None,
                                     nonempty=nonempty, empty=empty, compact_notes=compact_notes,
                                     postprocess=finish, separate_style=bool(styles))
@@ -1433,14 +1538,18 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                 if draft is None:
                     raise
                 result = draft
-            if missing and result and target_profile not in TAG_PROFILES and not (
-                    requested_length or max_chars or detail_level == "Kompakt"):
+            restore = target_profile not in TAG_PROFILES and not (
+                requested_length or max_chars or detail_level == "Kompakt")
+            if missing and result and (restore or accessories):
                 fields = result if isinstance(result, dict) else {"prompt": result}
-                if cues and target_profile in ("anima", "moss_image", "krea2"):
+                if accessories:
+                    scene_text.restore_accessories(fields, instruction, accessories)
+                if restore and cues and target_profile in ("anima", "moss_image", "krea2"):
                     scene_text.restore_omissions(fields, instruction, cues)
-                expression.restore_effects(fields, phrases, _contains_phrase)
+                if restore:
+                    expression.restore_effects(fields, phrases, _contains_phrase)
                 result = fields["prompt"] if isinstance(result, str) else fields
-                missing = _missing_phrases(result, cues) + _missing_phrases(result, phrases)
+                missing = written_gaps(result) + _missing_phrases(result, phrases)
             if missing:
                 more = f" (+{len(missing) - 1})" if len(missing) > 1 else ""
                 skipped.append("Wortlaut prüfen – " + missing[0] + more)
@@ -1449,15 +1558,24 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
             return result
 
         try:
+            # Regional Conditioning owns its switch, overrides, timing and head texts.
+            detailed_faces = protect_expression and _regional_axes is None
             notes = _observe_scene(frames, instruction, ollama_url, ollama_model, options,
                                    krea_scene=target_profile == "krea2", skipped=skipped,
-                                   expressions=_regional_expressions)
+                                   expressions=_regional_expressions, detailed_faces=detailed_faces)
             notes = list(scene_text.prioritize_text(instruction, notes))
+            reserved = {}
             if _regional_expressions is not None:
                 notes = _regional_expressions.take(notes, instruction)
+            elif detailed_faces:
+                notes, reserved = expression.split_caption(
+                    notes, instruction, separate=not requested_length and target_profile not in TAG_PROFILES
+                    and target_profile != "wan2_2_video")
             separate = _regional_axes is not None or (
                 target_profile in ("anima", "krea2", "moss_image") and not requested_length)
             notes, styles = style.split(notes, selection, separate=separate)
+            locked_faces = reserved if instruction and target_profile in ("anima", "krea2", "moss_image") else {}
+            accessories = tuple(scene_text.accessory_cues(instruction)) if locked_faces else ()
             try:
                 if styles and not instruction and not notes:
                     # Permit extracting just the style without inventing a scene.
@@ -1465,12 +1583,16 @@ class OnekoOllamaReferencePrompt(io.ComfyNode):
                     values = dict.fromkeys(keys[output_mode], "")
                 else:
                     values = compose(output_mode, notes) if instruction or notes else {}
-            except _CombinedResponseTruncated:
-                values = compose("Präprompt", notes)
-                values.update(compose("Prompt", notes, values))
-            if styles:
+            except _CombinedResponseTruncated as error:
+                # These are two parts of one replacement, using the same observations.
+                values = compose("Präprompt", notes, request_seed=error.retry_seed)
+                values.update(compose("Prompt", notes, values, request_seed=error.retry_seed))
+            expression.apply_caption(values, reserved)
+            if styles or locked_faces:
                 values = {key: scene_text.clean_outfit(text) for key, text in values.items()}
-                style.apply(values, styles, target_profile, axes=_regional_axes, warnings=skipped)
+            if styles:
+                style.apply(values, styles, target_profile, axes=_regional_axes, warnings=skipped,
+                            scene_first=bool(_regional_expressions and _regional_expressions.cues))
             if target_profile in TAG_PROFILES and "word_salad" in values:
                 # The tag profiles ignore spatial sockets. Preserve their contents in the global text too.
                 spatial = _spatial_fallback_text("z_image", existing_text=values["word_salad"],

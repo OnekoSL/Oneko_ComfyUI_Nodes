@@ -7,6 +7,8 @@ the user's background or the selected framing survives into the final prompt.
 import re
 import unicodedata
 
+from .hero_equipment import describe_hand, select_equipment, without_clothing
+from .hero_portrait_fidelity import note_facts
 from .hero_portrait_terms import parse_term_explanations, resolve_term
 from .ollama_prompt_refiner import _anima_tag_text, _join_positive_parts
 
@@ -59,11 +61,21 @@ _COLORS_EN = {
     "bronze": "bronze", "bronzefarben": "bronze-colored",
     "kupfer": "copper", "kupferfarben": "copper-colored", "kupferrot": "copper-red",
     "violett": "violet", "lila": "purple", "rosa": "pink", "türkis": "turquoise",
+    "blauschwarz": "blue-black", "weißblond": "white blond", "weiß-blond": "white blond",
+    "weissblond": "white blond", "weiss-blond": "white blond", "braun-rot": "reddish brown",
+    "rotblond": "strawberry blond", "rot-blond": "strawberry blond", "blausilbern": "silvery blue",
+    "glanzschwarz": "glossy black", "mittelbraun": "medium brown", "smaragdgrün": "emerald green",
+    "saphirblau": "sapphire blue", "nachtblau": "midnight blue", "silbergrau": "silver gray",
 }
 _TRAITS_EN = {
     "krallen": "claws",
     "balanceschwanz": "balancing tail",
     "schwanz": "tail",
+    "bemuskelter schwanz": "muscular tail", "springgelenke": "pronounced hocks",
+    "zwergenwuchs": "short stature", "biss": "teeth adapted for biting", "flügel": "wings",
+    "hörner": "horns", "kiemen": "gills", "hauer": "tusks", "schuppen": "scales",
+    "einäugig": "one-eyed", "einarmig": "one-armed", "einbeinig": "one-legged",
+    "gutaussehend": "good-looking", "unansehnlich": "plain-looking",
 }
 _EQUIPMENT_EN = {
     "armreif": "bracelet",
@@ -90,6 +102,33 @@ _EQUIPMENT_EN = {
     "leichte stiefel": "light boots",
     "steinmesser": "stone knife",
     "wurfspeer": "javelin",
+    "messer": "knife", "jagdmesser": "hunting knife", "kampfstab": "quarterstaff",
+    "speer": "spear", "holzspeer": "wooden spear", "kurzschwert": "short sword",
+    "(lang-)schwert": "longsword", "schwert": "sword", "zweihänder": "two-handed sword",
+    "säbel": "saber", "turnierlanze": "jousting lance", "turnierschwert": "tournament sword",
+    "keule": "club", "knüppel": "cudgel", "hakendolch": "hooked dagger",
+    "großschild".casefold(): "large shield", "schild": "shield", "buckler": "buckler",
+    "linkhand": "parrying dagger", "lederhose": "leather trousers", "lederharnisch": "leather cuirass",
+    "lederhelm, verstärkt": "reinforced leather helmet", "lederweste, dick": "thick leather vest",
+    "armschienen (paar), leder": "leather bracers", "beinschienen (paar), leder": "leather greaves",
+    "garether platte": "Garether plate armor", "hohe stiefel": "tall boots",
+    "kürass": "cuirass", "topfhelm": "great helm", "stechhelm / visierhelm": "visored jousting helmet",
+    "gambeson": "gambeson", "wattierte kappe": "padded cap", "magierstab als stab": "mage's staff",
+    "weste": "vest", "bluse": "blouse", "kapuzenumhang, lang": "long hooded cloak",
+    "schlagring aus steineiche": "holm oak knuckle duster", "bogen": "bow", "kurzbogen": "short bow",
+    "jagdspieß".casefold(): "hunting spear", "jagdmesser (elfisches)": "elven hunting knife",
+    "haumesser": "machete", "panzerstecher": "estoc", "skraja": "Skraja",
+    "khunchomer": "Khunchomer", "kriegslanze": "war lance", "degen": "rapier",
+    "amazonensäbel": "Amazon saber", "magierstab (sehr kurz)": "very short mage's staff",
+    "magierstab (kurz)": "short mage's staff", "magierstab mit kristallk.": "crystal-tipped mage's staff",
+    "peitsche": "whip", "schwerer dolch": "heavy dagger", "magierdegen": "mage's rapier",
+    "stockdegen": "sword cane", "vulkanglasdolch": "volcanic glass dagger", "fackel": "torch",
+    "kusliker säbel": "Kuslik saber", "meucheldolch": "assassin's dagger",
+    "iryanrüstung": "Iryan armor", "amazonenrüstung (kompl)": "full Amazon armor",
+    "krötenhaut": "Krötenhaut armor", "eisenmantel": "iron coat armor", "tellerhelm": "kettle helmet",
+    "gestechrüstung": "jousting armor", "schlagring": "brass knuckles", "helm": "helmet",
+    "stiefel": "boots", "lederrüstung": "leather armor", "kettenhemd": "chain mail",
+    "mantel": "coat", "umhang": "cloak", "lederhandschuhe": "leather gloves", "langschwert": "longsword",
 }
 
 # These are descriptive prompt fragments, not instructions sent to a model.
@@ -206,7 +245,7 @@ def _trait_source(value, framing):
     value = _text(value)
     folded = value.casefold()
     # A numerical rule bonus does not tell us whether a body has fur or scales.
-    if re.fullmatch(r"natürlicher rüstungsschutz(?:\s*:\s*[+-]?\d+(?:[.,]\d+)?)?", folded):
+    if folded == "stigma" or re.fullmatch(r"natürlicher rüstungsschutz(?:\s*:\s*[+-]?\d+(?:[.,]\d+)?)?", folded):
         return ""
     close_crop = framing in ("Nur Kopf", "Kopf und Schultern", "Bis zum Bauch")
     if close_crop and ("schwanz" in folded or "springgelenk" in folded):
@@ -227,6 +266,8 @@ def build_portrait_plan(hero, task):
     equipment_ids = []
     term_notes = {}
     unresolved_terms = {}
+    warnings = []
+    equipment, hands, mandatory = select_equipment(hero, task, warnings)
     language = task.get("output_language", "English")
     prompt_format = _selection(task, "prompt_format", "")
     translate_colors = language == "English" and (prompt_format.startswith("Krea 2 ") or prompt_format in CAPTION_PROFILES)
@@ -281,11 +322,15 @@ def build_portrait_plan(hero, task):
         # Preserve known species/gender/age locally; the original setting label
         # stays in character_summary rather than confusing the image encoder.
         genders = {"männlich": "male", "weiblich": "female", "male": "male", "female": "female", "": ""}
-        if species_term["translation"] and gender.casefold() in genders:
+        species_en = species_term["translation"]
+        if not species_en and not custom_species and task.get("xml_fidelity") == "Streng":
+            # Keep unfamiliar proper names instead of letting the model guess a different species.
+            species_en = {"halbork": "half-orc", "zwergin": "dwarf", "zwerg": "dwarf"}.get(species.casefold(), species)
+        if species_en and gender.casefold() in genders:
             if language == "German":
                 fixed_translations["identity"] = fields["identity"]
             else:
-                identity_en = ["A " + " ".join(value for value in (genders[gender.casefold()], species_term["translation"]) if value)]
+                identity_en = ["A " + " ".join(value for value in (genders[gender.casefold()], species_en) if value)]
                 if age and not numeric_age:
                     identity_en.append(f"{age} years old")
                 fixed_translations["identity"] = ", ".join(value for value in identity_en if value)
@@ -303,6 +348,8 @@ def build_portrait_plan(hero, task):
         if not rear_view and _text(appearance.get("eye_color")):
             add("eyes", f"Augenfarbe: {appearance['eye_color']}", character_ids)
             fix("eyes", appearance["eye_color"], _COLORS_EN, " eyes")
+        elif rear_view and _text(appearance.get("eye_color")):
+            warnings.append("Augenfarbe bei Rückansicht ausgelassen.")
         if _text(appearance.get("hair_color")):
             # This is hair, even for species with fur. No fur color is invented.
             add("hair", f"Haarfarbe: {appearance['hair_color']}", character_ids)
@@ -320,14 +367,27 @@ def build_portrait_plan(hero, task):
                 f"{value} {unit}" for value, unit in present_measurements
             )
         for index, value in enumerate(hero.get("appearance_text", [])):
+            if re.match(r"^(?:ihr|sein)(?:e)? (?:großvater|großmutter|vater|mutter) war\b", value, re.I):
+                continue
+            if rear_view:
+                value = ", ".join(part.strip() for part in re.split(r"[,;]", value)
+                                  if not re.search(r"\b(?:augen?|gesichtszüge|blick|gesicht)\b", part, re.I))
+            if "clothing" in task.get("image_fields", ()):
+                value = without_clothing(value)
             add(f"appearance_{index}", value, character_ids)
         framing = _selection(task, "framing", "Bis zum Bauch")
         for index, value in enumerate(hero.get("visible_traits", [])):
             source = _trait_source(value, framing)
+            if rear_view and source.casefold() in ("biss", "einäugig", "hauer"):
+                continue
             add(f"trait_{index}", source, character_ids)
             fix(f"trait_{index}", source, _TRAITS_EN)
-        if _selection(task, "equipment_mode", "Sichtbare Ausrüstung") != "Ohne Ausrüstung":
-            for index, value in enumerate(hero.get("equipment", [])):
+        for index, (source, translation) in enumerate(note_facts(hero, task, warnings)):
+            identifier = f"note_{index}"
+            add(identifier, source, character_ids)
+            fixed_translations[identifier] = translation
+        if equipment:
+            for index, value in enumerate(equipment):
                 identifier = f"equipment_{index}"
                 resolved = resolve(identifier, value, "equipment")
                 add(identifier, resolved["source"], equipment_ids)
@@ -335,12 +395,18 @@ def build_portrait_plan(hero, task):
                     fixed_translations[identifier] = resolved["translation"]
                 elif not resolved["note"]:
                     fix(identifier, value, _EQUIPMENT_EN)
-                    if translate_colors and identifier not in fixed_translations:
+                    if (translate_colors or mandatory and language == "English") and identifier not in fixed_translations:
                         color, _, item = _text(value).casefold().partition(" ")
-                        garment = _EQUIPMENT_EN.get(item, {"mantel": "coat", "umhang": "cloak"}.get(item))
+                        garment = _EQUIPMENT_EN.get(item)
                         stem = re.sub(r"e[rnms]?$", "", color)
                         if garment and stem in _COLORS_EN:
                             fixed_translations[identifier] = f"{_COLORS_EN[stem]} {garment}"
+                    if value in hero.get("custom_equipment", ()) and task.get("xml_fidelity") == "Streng":
+                        fixed_translations.setdefault(identifier, value)
+    if language == "German" and task.get("xml_fidelity") == "Streng":
+        for key in character_ids + equipment_ids:
+            if key != "description":
+                fixed_translations.setdefault(key, fields[key])
     for name in ("pose", "background", "additional_details"):
         add(name, task.get(name))
     return {
@@ -348,6 +414,9 @@ def build_portrait_plan(hero, task):
         "fixed_translations": fixed_translations,
         "character_ids": character_ids,
         "equipment_ids": equipment_ids,
+        "equipment": equipment, "mandatory_equipment": mandatory,
+        "hands": {key: hands[value] for key, value in zip(equipment_ids, equipment) if value in hands},
+        "warnings": warnings,
         "known_species": bool(hint),
         "species_hint": dict(hint),
         "term_notes": term_notes,
@@ -441,7 +510,8 @@ def _portrait_caption(profile, task, subject, setting, style, crop, view, german
     return _join_positive_parts(profile, opening, subject, setting)
 
 
-def compile_portrait(plan, localized, selected_equipment, embellishment, task, omitted_fact_ids=()):
+def compile_portrait(plan, localized, selected_equipment, embellishment, task, omitted_fact_ids=(), *,
+                     negative_prompt="", auto_negative=True):
     """Compose validated localized sources, plus local framing and style controls.
 
     Brief fields are always retained. Omissions affect only document facts, and
@@ -454,6 +524,7 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
     selected = set(selected_equipment)
     used_facts = [key for key in plan["character_ids"] if key not in omitted]
     used_equipment = [key for key in plan["equipment_ids"] if key in selected and key not in omitted]
+    items = [describe_hand(localized[key], plan["hands"].get(key), language == "German") for key in used_equipment]
     style = _selection(task, "art_style", "Fantasy-Illustration")
     prompt_format = _selection(task, "prompt_format", "Natürliche Sprache")
     is_krea = prompt_format.startswith("Krea 2 ")
@@ -470,6 +541,8 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
             parts.append(localized[key])
             if key == "identity" and hint:
                 parts.append(hint)
+    if plan.get("reference_traits"):
+        parts.append(plan["reference_traits"])
     has_outfit = "clothing" in plan["fields"]
     if has_outfit:
         outfit = localized["clothing"]
@@ -477,7 +550,7 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
             outfit = ("Die Figur trägt " if language == "German" else "The figure wears ") + outfit
         parts.append(outfit)
     if used_equipment and profile:
-        parts.append(_caption_equipment([localized[key] for key in used_equipment], language == "German"))
+        parts.append(_caption_equipment(items, language == "German"))
     elif used_equipment:
         if is_krea:
             label = "Die Figur trägt " if language == "German" else "Visible attire and equipment include "
@@ -485,7 +558,7 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
             label = "Ausrüstung: " if language == "German" else "Equipment: "
         else:
             label = "Kleidung und Ausrüstung: " if language == "German" else "Clothing and equipment: "
-        parts.append(label + ", ".join(localized[key] for key in used_equipment))
+        parts.append(label + ", ".join(items))
     elif not has_outfit and _selection(task, "equipment_mode", "Sichtbare Ausrüstung") == "Ohne Ausrüstung":
         if profile:
             parts.append("Die Figur trägt schlichte Kleidung" if language == "German" else "The figure wears simple clothing")
@@ -525,23 +598,30 @@ def compile_portrait(plan, localized, selected_equipment, embellishment, task, o
     positive = _join_fragments(parts, prompt_format == "Tags")
     if profile:
         positive = _portrait_caption(profile, task, subject, positive, style, crop, view, language == "German")
-    negative = "mehrfach dargestellte Figur, Collage, Wasserzeichen" if language == "German" else "duplicate character, collage, watermark"
-    if _selection(task, "framing", "Bis zum Bauch") == "Ganzer Körper":
-        negative += ", abgeschnittene Füße" if language == "German" else ", cropped feet"
     style_negative = _ART_STYLE_NEGATIVE[style][language_index]
-    if style_negative:
-        negative += ", " + style_negative
     report = f"{len(used_facts)} Charakterangaben und {len(used_equipment)} Inventareinträge übernommen. Bildausschnitt und Blickwinkel lokal festgelegt. Bildstil: {style} (lokal)."
-    if prompt_format == "Krea 2 Turbo":
-        negative = ""
     if profile == "anima":
         report += " Anima mit englischer Tagzeile und Porträtbeschreibung."
     elif profile == "moss_image":
         report += " MOSS-Image mit Bildaufbau, Figur und Umgebung."
     elif is_krea:
         report += f" {prompt_format}, Motiv zuerst."
-    elif style_negative:
+    elif auto_negative and style_negative:
         report += " Stilbeschreibung am Promptanfang; passende Stilausschlüsse im Negativ-Prompt."
+    negative = _text(negative_prompt)
+    if prompt_format == "Krea 2 Turbo":
+        if negative:
+            report += " Krea 2 Turbo lässt den Negativprompt trotz Eingabe leer."
+        negative = ""
+    elif auto_negative:
+        defaults = "mehrfach dargestellte Figur, Collage, Wasserzeichen" if language == "German" else "duplicate character, collage, watermark"
+        if crop == "Ganzer Körper":
+            defaults += ", abgeschnittene Füße" if language == "German" else ", cropped feet"
+        if negative:
+            report += " Eigener Negativprompt angehängt."
+        negative = ", ".join(filter(None, (defaults, style_negative, negative)))
+    else:
+        report += " Nur eigener Negativprompt." if negative else " Negativprompt deaktiviert."
     if "pose" in plan["fields"] and "pose" not in task.get("image_fields", ()):
         report += " Pose übernommen."
     if "background" in plan["fields"] and "background" not in task.get("image_fields", ()):

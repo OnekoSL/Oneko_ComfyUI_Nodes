@@ -1,8 +1,10 @@
 # Oneko ComfyUI Nodes
 
-Die Sammlung enthält **53 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. [Ollama Regional Conditioning](examples/README.md#ollama-regional-conditioning) steuert zwei Bildbereiche in Anima, Krea 2, MOSS und SDXL. Für Pony V6 und Illustrious XL kannst du ein eigenes Promptprofil wählen. [Auto Sampler Settings](examples/README.md#auto-sampler-settings) wählt beim Modellwechsel die Sampling-Werte für Anima, MOSS und Krea 2. [Save Image](examples/README.md#save-image) zeigt die letzten zehn Bilder an und speichert jede Datei. Du kannst [Krea 2 mit Ollama](docs/NODE_KATALOG.md#krea-2-mit-ollama) für Text, Referenzbilder und Heldenporträts verwenden. Auch DiT Block Noise und Model Weight Randomize unterstützen Krea 2.
+Die Sammlung enthält **54 Nodes** für Bildgenerierung, Prompts, regionale Konditionierung, Sampling, Upscaling, Wan-Video und Audio. [Ollama Regional Conditioning](examples/README.md#ollama-regional-conditioning) steuert zwei Bildbereiche in Anima, Krea 2, MOSS und SDXL. Für Pony V6 und Illustrious XL kannst du ein eigenes Promptprofil wählen. [Auto Sampler Settings](examples/README.md#auto-sampler-settings) wählt beim Modellwechsel die Sampling-Werte für Anima, MOSS und Krea 2. [Save Image](examples/README.md#save-image) zeigt die letzten zehn Bilder an und speichert jede Datei. Du kannst [Krea 2 mit Ollama](docs/NODE_KATALOG.md#krea-2-mit-ollama) für Text, Referenzbilder und Heldenporträts verwenden. Auch DiT Block Noise und Model Weight Randomize unterstützen Krea 2.
 
-[Modelldatenbank und Cycler](examples/README.md#zentrale-modelldatenbank) · [Cycler-Beispiel](examples/oneko_cycler_sampling.json) · [Separate Sampler-Node](examples/oneko_auto_sampler_settings.json) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait) · [Änderungen in 0.11.0](CHANGELOG.md#0110--2026-12-30)
+[Änderungen in 0.12.0](CHANGELOG.md#0120--2027-01-02) · [Modelldatenbank und Cycler](examples/README.md#zentrale-modelldatenbank) · [Cycler-Beispiel](examples/oneko_cycler_sampling.json) · [Separate Sampler-Node](examples/oneko_auto_sampler_settings.json) · [Ollama-Beispiele](examples/README.md#ollama-reference-prompt) · [Randomizer-Beispiele](examples/README.md#conditioning-und-modellgewichte-randomisieren) · [Heldenporträts](examples/README.md#ollama-hero-portrait)
+
+Mit dem neuen [Ollama CLIP Loader](examples/README.md#ollama-clip-loader) kannst du passende lokale Ollama-Modelle direkt als Textencoder für Anima, MOSS-Image oder Krea 2 nutzen. [Ollama Hero Portrait](examples/README.md#charakterreferenz) kombiniert jetzt Gesicht und Frisur aus einem Porträt mit den Merkmalen und Ausrüstungssets deiner Helden-XML.
 
 Beim ersten Laden mit aktiver Samplersteuerung speichert die **Modelldatenbank** die erkannten Samplerwerte der Datei. Im Editor kannst du **Erstwert** und **Manuell** unterscheiden. Deine eigenen Vorgaben bleiben erhalten.
 
@@ -30,10 +32,10 @@ ollama pull hf.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive:Q6_K_P
 
 | Bereich | Nodes | Schwerpunkt |
 |---|---:|---|
-| Loader | 2 | Checkpoint-Cycler und Diffusion/CLIP/VAE-Cycler mit optionalen Sampler-Ausgängen und gemeinsamer Modelldatenbank |
+| Loader | 3 | [Ollama CLIP Loader](examples/README.md#ollama-clip-loader), Checkpoint-Cycler und Diffusion/CLIP/VAE-Cycler mit optionalen Sampler-Ausgängen und gemeinsamer Modelldatenbank |
 | Text und Ollama | 8 | Vokabular, MiniMax-H3-Promptaufbau, Heldenporträts, Bildreferenzen mit Rollen, Bild-/Videoprompts und Captioning |
 | Conditioning | 6 | CLIP Sculpt, T5/Qwen-Ausgleich, Diagnose, Anpassung und Token Randomize |
-| Regionen | 6 | Split-/Rechteckmasken, Prompt-Encoding und natives Conditioning |
+| Regionen | 7 | Ollama Regional Conditioning, Split-/Rechteckmasken, Prompt-Encoding und natives Conditioning |
 | Sampling | 6 | Auto Sampler Settings, Universal KSampler, zwei Guider-Varianten, Noise Profile Cycler und Empty Latent Aspect Ratio |
 | Bilder und Upscaling | 4 | Rekursiver Loader, [Save Image mit Dateiprüfung und Verlauf](examples/README.md#save-image), USDU HiResFix, Pixel Anchored Remaster |
 | Wan 2.2 Video | 9 | Einstellungen, TI2V-Latent, Fortsetzung, Manifeste, Segmente und Zusammenbau |
@@ -70,7 +72,7 @@ Aus dem Ordner `ComfyUI/custom_nodes` installieren:
 git clone https://github.com/OnekoSL/Oneko_ComfyUI_Nodes.git
 ```
 
-Für genau diese Version beim Klonen `--branch v0.11.0` ergänzen.
+Für genau diese Version beim Klonen `--branch v0.12.0` ergänzen.
 
 Die Abhängigkeiten mit **derselben Python-Umgebung wie ComfyUI** installieren, sofern sie dort fehlen:
 
@@ -83,7 +85,8 @@ Danach ComfyUI neu starten. Die Nodes erscheinen unter `Oneko/01 Loaders` bis `O
 ## Voraussetzungen je Funktion
 
 - **Basis** ist eine aktuelle kompatible ComfyUI-Installation mit Torch, Torchaudio, NumPy, Pillow und SciPy. Die modularen Audio-Nodes verwenden die V3-/Autogrow-API. Der aktuelle Quellstand wurde mit ComfyUI **0.50.0** und Python **3.12.10** geprüft. MOSS-Funktionen benötigen einen Core-Stand mit MOSS-Unterstützung. Details stehen im [Validierungsprotokoll](docs/VALIDIERUNG.md).
-- **Ollama:** ein erreichbarer Ollama-Dienst und selbst gewählte installierte Text-/Vision-Modelle. Default-URL: `http://127.0.0.1:11434`. Das Paket lädt keine Modelle automatisch herunter. Modelllisten werden über `/oneko/ollama/models` bereitgestellt.
+- **Ollama CLIP Loader** benötigt ein passendes lokales GGUF-Modell, [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) und den zugehörigen Textencoder in ComfyUI. Der Loader liest die Gewichte direkt aus dem [Ollama-Modellverzeichnis](examples/README.md#ollama-clip-loader). Der Ollama-Dienst kann dabei ausgeschaltet bleiben.
+- **Text- und Bildanalyse mit Ollama** erfordert einen erreichbaren Ollama-Dienst und installierte Text- oder Vision-Modelle. Die Standardadresse ist `http://127.0.0.1:11434`. Das Paket lädt keine Modelle automatisch herunter. Modelllisten werden über `/oneko/ollama/models` bereitgestellt.
 - **HiResFix Tiled:** benötigt das aktive Originalpaket `ComfyUI_UltimateSDUpscale` mit `UltimateSDUpscaleNoUpscale`. Der H3-Fork ist dafür nicht erforderlich.
 - **Wan-Video:** passende Wan-2.2-TI2V-5B-Modelle und VAE. Segmentzusammenbau benötigt die in `requirements.txt` deklarierten Pakete `imageio` und `imageio-ffmpeg` mit einem unterstützten Codec.
 - **ACE:** passende ACE-Step-1.5-Komponenten für Timeline Conditioning. Der Audio Timeline Mixer verarbeitet normales ComfyUI-`AUDIO` und benötigt kein ACE-Modell.

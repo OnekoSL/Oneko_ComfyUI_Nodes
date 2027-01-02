@@ -64,6 +64,7 @@ def test_krea_settings_change_cache_only_for_krea():
 def test_failed_checks_trigger_repair_for_both_nodes(incorrect):
     result, calls = refine([answer(incorrect), answer()])
     assert result[0] == SOURCE and calls.call_count == 2
+    assert [call.args[3] for call in calls.call_args_list] == [7, 8]
     assert "stage=repair" in result[2]
     with pytest.raises(ValueError):
         scene._finish_scene(incorrect, "krea2", SOURCE, False)
@@ -110,6 +111,19 @@ def test_preserve_short_sections_and_fallback_input():
         assert calls.call_count == 3
     with pytest.raises(RuntimeError, match="visible text"):
         refine([answer("A green box.")] * 3, fallback_mode="strict")
+
+
+def test_vision_captioner_repair_wraps_seed_without_reencoding_the_image():
+    fields = dict(caption=SOURCE, text_seed=SOURCE, tags="fox", report="ok", hiresfix_text="Flat ink.")
+    with patch.object(vision, "_image_to_base64_jpeg", return_value=("jpeg", (640, 384), (640, 384))) as encode, \
+            patch.object(vision, "_request_ollama_caption", side_effect=["not JSON", json.dumps(fields)]) as post:
+        result = vision.OnekoOllamaVisionCaptioner().caption(
+            None, ref.DEFAULT_OLLAMA_URL, "vision", "krea2", 0xFFFFFFFFFFFFFFFF, 0.25, 0.9, 30,
+            unload_after_run=False,
+        )
+    assert result[0] == SOURCE
+    assert [call.args[4] for call in post.call_args_list] == [0xFFFFFFFFFFFFFFFF, 0]
+    encode.assert_called_once()
 
 
 def test_krea2_captioner_preserves_quoted_seed_and_details():

@@ -1,5 +1,29 @@
 # Validierungsstand
 
+## Release 0.12.0 — 02.01.2027
+
+Unter ComfyUI 0.50.0 und Python 3.12.10 bestanden **2.472 Python-Tests und 123 Untertests**. Mit Node.js 25.7.0 bestanden **110 JavaScript-Tests**. Zwei Tests für symbolische Links mussten wegen fehlender Windows-Berechtigungen ausfallen. Der optionale CUDA-Test lief im CPU-Testlauf nicht mit.
+
+Die [Tests zum Ollama CLIP Loader](../tests/test_ollama_clip_loader.py) prüfen beide Ollama-Verzeichnisstrukturen, die Zuordnung zu Anima, MOSS-Image und Krea 2, eine kleine GGUF-Testdatei ohne Metadaten-Cache und die Anordnung der MOSS-Attention-Köpfe. Der [Modellfilter](../tests/test_ollama_clip_filter.mjs) wird separat geprüft. Der Testlauf deckt keine Bildgenerierung mit vollständigen Modellgewichten ab.
+
+Weitere Tests prüfen [Mimik und Korrekturversuche](../tests/test_ollama_reference_prompt.py), die [gemeinsame Handlung und die Mimik je Region](../tests/test_ollama_regional_expression.py) sowie [Negativprompts und Posenvorlagen](../tests/test_ollama_hero_portrait.py). Für Ollama-Anfragen kommen im automatischen Testlauf simulierte Antworten zum Einsatz.
+
+## Ollama Hero Portrait · Charakterreferenz am 31.12.2026
+
+Von 72 XML-Dateien enthielten 17 einen Porträtpfad. Die Node lud die 15 vorhandenen Bilder mit jeweils 1024 × 1536 Pixeln und gab alle RGB-Werte unverändert aus. Zwei fehlende Dateien führten zu einem Hinweis. Bei den übrigen 55 Dokumenten gab es keinen Bildverweis.
+
+Im ersten Lauf beschrieb das lokale Modell `qwen3-vl:4b` alle 15 Porträts. Wiederholt sehr ähnliche Gesichtsmerkmale und verwechselte Details führten zur Sichtprüfung und zur Ergänzung lokaler, über die Bildprüfsumme zugeordneter Profile. Im zweiten Lauf ergänzten die 15 Profile jeweils unterschiedliche Merkmale. Bei unveränderten Einstellungen aus dem XML-Test blieben alle 360 Werte für Augenfarbe, Haarfarbe, Alter, Größe und Gewicht sowie sämtliche Negativprompts erhalten. In zwei Fällen variierte die freie englische Berufsübersetzung. Verglichen wurden Referenzen und Prompts. Die Ähnlichkeit neu gerenderter Bilder wurde nicht gemessen.
+
+Mit den 15 realen Bildern und simulierten Textantworten bestanden alle 180 Kombinationen aus Porträt, Promptform und Sprache sowie 60 Varianten der Schalter und Rückansicht. ComfyUIs PromptExecutor lieferte beim Wechsel zwischen zwei vorhandenen, einem fehlenden und einem nicht verknüpften Porträt jeweils die erwarteten Text- und Bildausgänge.
+
+Die [Tests zur Charakterreferenz](../tests/test_hero_character_reference.py) decken unter anderem die Pfadfreigabe, die Auswahl aus Sammeldateien, den Bildwechsel und den Vorrang eines manuellen Bildes ab. Insgesamt bestanden 2.441 Python-Tests, 123 Untertests und 108 JavaScript-Tests. Zwei Tests für symbolische Links und ein CUDA-Test wurden übersprungen. Private Porträts, Profile und XMLs gehören nicht zum Paket.
+
+## Ollama Hero Portrait · XML-Treue am 31.12.2026
+
+Der lokale Test mit 72 unterschiedlichen Helden-XMLs und `qwen3-vl:4b` lieferte 72 Prompts. Einstellungen waren **Streng**, **Kompakt**, **Natürliche Sprache**, Englisch, Fantasy-Illustration, ganzer Körper, XML-Set 0, Verwandlungswert 7, Seed 4711 und Temperatur 0. Der separate Vergleich mit den Quelldateien fand alle 360 erwarteten Werte für Augenfarbe, Haarfarbe, Alter, Größe und Gewicht im jeweiligen Positivprompt. 51 Helden hatten eine belegte Waffenhand und 21 Rüstung. Bei vier Helden ergänzten die Notizen sichtbare Merkmale. Sechs Stigmata ohne erkannte Beschreibung blieben offen.
+
+Mit simulierten Modellantworten liefen zusätzlich 864 Kombinationen aus Sprache und Promptform, 2.880 Kombinationen aus Ausrüstung und Ausschnitt, 360 Rückansichten sowie 17 Prüfungen zu Stufen, Einzelstücken und einem zweiten Set. Die [Testvorlage](../examples/oneko_ollama_hero_xml_treue.json) lief mit dem lokalen Modell in ComfyUIs PromptExecutor. [Regressionstests](../tests/test_hero_xml_fidelity.py) prüfen auch absichtlich falsche oder ausgelassene Merkmale. Die Prüfung umfasst die Prompttexte. Die Bildähnlichkeit und die semantische Genauigkeit aller freien Übersetzungen wurden nicht bewertet. Die privaten XMLs und Ausgaben sind kein Teil des Pakets.
+
 ## Release 0.11.0 — 30.12.2026
 
 Unter ComfyUI 0.50.0 und Python 3.12.10 bestanden **2.343 Python-Tests und 123 Untertests** sowie **108 JavaScript-Tests**. Zwei Tests für symbolische Links wurden wegen der Windows-Berechtigungen übersprungen. Der optionale CUDA-Test mit großem Speicherbedarf blieb ausgeschaltet.

@@ -1,0 +1,415 @@
+{
+  "id": "bb448e3f-cff5-4f1c-a26e-f005b671eb65",
+  "revision": 1,
+  "last_node_id": 6,
+  "last_link_id": 5,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "OnekoOllamaHeroPortrait",
+      "title": "XML-Treue · Liora mit Stigma und zwei Sets",
+      "pos": [
+        80,
+        100
+      ],
+      "size": [
+        680,
+        2170
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "pose_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "background_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "expression_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "clothing_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "character_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "STRING",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "negative",
+          "type": "STRING",
+          "links": [
+            2
+          ],
+          "slot_index": 1
+        },
+        {
+          "name": "character_summary",
+          "type": "STRING",
+          "links": [
+            3
+          ],
+          "slot_index": 2
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            4
+          ],
+          "slot_index": 3
+        },
+        {
+          "name": "filename_hero_name",
+          "type": "STRING",
+          "links": [],
+          "slot_index": 4
+        },
+        {
+          "name": "fidelity_report",
+          "type": "STRING",
+          "slot_index": 5,
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "character_reference",
+          "type": "IMAGE",
+          "slot_index": 6,
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoOllamaHeroPortrait"
+      },
+      "widgets_values": [
+        "Steht aufrecht und blickt zur Seite.",
+        "Ein stiller Waldweg mit moosigen Steinen und weichem Morgenlicht.",
+        "",
+        "Ganzer Körper",
+        "Dreiviertelansicht",
+        "Fantasy-Illustration",
+        "Aus Held und Pose",
+        "Passend zur Szene",
+        "XML-Ausrüstungsset",
+        "Dokumenttreu",
+        "Natürliche Sprache",
+        "Englisch",
+        "http://127.0.0.1:11434",
+        "qwen3-vl:4b",
+        4711,
+        "fixed",
+        0.0,
+        0.9,
+        "8192",
+        180,
+        true,
+        "",
+        "<held name=\"Liora\">\n  <basis>\n    <geschlecht name=\"weiblich\"/>\n    <rasse string=\"Elf\">\n      <groesse value=\"178\" gewicht=\"69\"/>\n      <aussehen alter=\"30\" augenfarbe=\"saphirblau\" haarfarbe=\"blauschwarz\"/>\n    </rasse>\n    <notiz notiz0=\"Sommersprossen. Stigma: 0 bis 5 = Katzenaugen; 5 bis 10 = Katzenohren und Schnurrhaare\"/>\n  </basis>\n  <vt><vorteil name=\"Stigma\" value=\"3\"/></vt>\n  <gegenstände>\n    <gegenstand name=\"Amulett\" slot=\"0\"><modallgemein><name value=\"Amulett mit Blattmotiv\"/></modallgemein></gegenstand>\n  </gegenstände>\n  <ausrüstungen>\n    <heldenausruestung name=\"nkwaffe1\" set=\"0\" waffenname=\"Dolch\" hand=\"links\"/>\n    <heldenausruestung name=\"ruestung1\" set=\"0\" ruestungsname=\"Lederweste\"/>\n    <heldenausruestung name=\"nkwaffe1\" set=\"1\" waffenname=\"Kampfstab\" hand=\"rechts\"/>\n  </ausrüstungen>\n</held>",
+        "",
+        "Kompakt",
+        "",
+        true,
+        "helmet, crown",
+        true,
+        "Streng",
+        true,
+        7,
+        0,
+        "Amulett mit Blattmotiv\nnkwaffe1",
+        "",
+        true,
+        "Gesicht und Frisur"
+      ],
+      "widgets_values_named": {
+        "pose": "Steht aufrecht und blickt zur Seite.",
+        "background": "Ein stiller Waldweg mit moosigen Steinen und weichem Morgenlicht.",
+        "additional_details": "",
+        "framing": "Ganzer Körper",
+        "view": "Dreiviertelansicht",
+        "art_style": "Fantasy-Illustration",
+        "expression": "Aus Held und Pose",
+        "lighting": "Passend zur Szene",
+        "equipment_mode": "XML-Ausrüstungsset",
+        "detail_policy": "Dokumenttreu",
+        "prompt_format": "Natürliche Sprache",
+        "output_language": "Englisch",
+        "ollama_url": "http://127.0.0.1:11434",
+        "ollama_model": "qwen3-vl:4b",
+        "seed": 4711,
+        "control_after_generate": "fixed",
+        "temperature": 0.0,
+        "top_p": 0.9,
+        "context_length": "8192",
+        "timeout_seconds": 180,
+        "unload_after_run": true,
+        "document_path": "",
+        "document_text": "<held name=\"Liora\">\n  <basis>\n    <geschlecht name=\"weiblich\"/>\n    <rasse string=\"Elf\">\n      <groesse value=\"178\" gewicht=\"69\"/>\n      <aussehen alter=\"30\" augenfarbe=\"saphirblau\" haarfarbe=\"blauschwarz\"/>\n    </rasse>\n    <notiz notiz0=\"Sommersprossen. Stigma: 0 bis 5 = Katzenaugen; 5 bis 10 = Katzenohren und Schnurrhaare\"/>\n  </basis>\n  <vt><vorteil name=\"Stigma\" value=\"3\"/></vt>\n  <gegenstände>\n    <gegenstand name=\"Amulett\" slot=\"0\"><modallgemein><name value=\"Amulett mit Blattmotiv\"/></modallgemein></gegenstand>\n  </gegenstände>\n  <ausrüstungen>\n    <heldenausruestung name=\"nkwaffe1\" set=\"0\" waffenname=\"Dolch\" hand=\"links\"/>\n    <heldenausruestung name=\"ruestung1\" set=\"0\" ruestungsname=\"Lederweste\"/>\n    <heldenausruestung name=\"nkwaffe1\" set=\"1\" waffenname=\"Kampfstab\" hand=\"rechts\"/>\n  </ausrüstungen>\n</held>",
+        "hero_name": "",
+        "prompt_detail": "Kompakt",
+        "term_explanations": "",
+        "protect_expression": true,
+        "negative_prompt": "helmet, crown",
+        "auto_negative": true,
+        "xml_fidelity": "Streng",
+        "use_visual_notes": true,
+        "transformation_level": 7,
+        "equipment_set": 0,
+        "equipment_selection": "Amulett mit Blattmotiv\nnkwaffe1",
+        "protected_features": "",
+        "use_xml_portrait": true,
+        "character_details": "Gesicht und Frisur"
+      }
+    },
+    {
+      "id": 2,
+      "type": "PreviewAny",
+      "title": "Positiver Porträt-Prompt",
+      "pos": [
+        850,
+        100
+      ],
+      "size": [
+        650,
+        350
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 3,
+      "type": "PreviewAny",
+      "title": "Negativer Prompt",
+      "pos": [
+        850,
+        510
+      ],
+      "size": [
+        650,
+        350
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 4,
+      "type": "PreviewAny",
+      "title": "Ausgelesene Charakterdaten",
+      "pos": [
+        850,
+        920
+      ],
+      "size": [
+        650,
+        350
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 5,
+      "type": "PreviewAny",
+      "title": "Verarbeitungsbericht",
+      "pos": [
+        850,
+        1330
+      ],
+      "size": [
+        650,
+        350
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 6,
+      "type": "PreviewAny",
+      "title": "XML-Prüfung · übernommene und korrigierte Angaben",
+      "pos": [
+        850,
+        1740
+      ],
+      "size": [
+        650,
+        405
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": []
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "STRING"
+    ],
+    [
+      2,
+      1,
+      1,
+      3,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      1,
+      2,
+      4,
+      0,
+      "STRING"
+    ],
+    [
+      4,
+      1,
+      3,
+      5,
+      0,
+      "STRING"
+    ],
+    [
+      5,
+      1,
+      5,
+      6,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.44,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}

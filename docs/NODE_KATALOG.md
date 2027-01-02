@@ -1,6 +1,6 @@
-# Node-Katalog: Oneko 0.11.0
+# Node-Katalog: Oneko 0.12.0
 
-Der aktuelle Quellstand enthält 53 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
+Der aktuelle Quellstand enthält 54 öffentliche Nodes, nach Menükategorie sortiert. Alle Implementierungen befinden sich im Repository. Zukünftige Vorschläge stehen in `ROADMAP.md`.
 
 ## Modellkompatibilität aller Nodes
 
@@ -11,6 +11,7 @@ Die Übersicht beschreibt die Eingabeverträge des aktuellen Quellstands mit Com
 | Nodes | Voraussetzungen und Modellbeispiele |
 |---|---|
 | Checkpoint Cycler Loader | Verwendet den Core-Checkpoint-Loader. Geeignet für vollständige Checkpoints, aus denen der Core `MODEL`, `CLIP` und `VAE` bereitstellt, etwa vollständige SDXL-Checkpoints. |
+| Ollama CLIP Loader | Liest lokale GGUF-Gewichte über ComfyUI-GGUF. Anima braucht Qwen3 0.6B, MOSS-Image Qwen3.5 9B und Krea 2 Qwen3-VL 4B. Der Ausgang `CLIP` dient der Textencodierung. [Einrichtung und Test](../examples/README.md#ollama-clip-loader) |
 | Diffusion Model + CLIP + VAE Cycler Loader | Lädt drei getrennte Komponenten über den Core. Wähle die zum Diffusionsmodell passenden Dateien. MOSS-Image verwendet `clip_type=moss_image`. Bei Krea 2 passt der Node die Standardwahl `stable_diffusion` an. Für Setups mit mehreren getrennten Textencodern, etwa FLUX.1 mit CLIP-L und T5 oder SD3 mit drei Encodern, ist der passende Core-Dual- oder Triple-Loader erforderlich. |
 | T5/Qwen Equal-Length Prompt Balancer, T5/Qwen Sculpt Equal-Length Prompt Balancer | Setzen einen unterstützten T5-/Qwen-Stream voraus. Beispiele sind Anima (`qwen3_06b`), AuraFlow/Pony V7 (`pile_t5xl`), SD3 und FLUX.1 mit T5, FLUX.2 Klein mit Qwen, Qwen-Image, Z-Image, Krea 2 und Wan mit UMT5. Für reine CLIP-Encoder wie SDXL/Pony V6 eignet sich CLIP Sculpt. Mistral in FLUX.2 Dev liegt außerhalb der Stream-Auswahl. |
 | CLIP Sculpt Text Encode, Regional Sculpt Prompt Encoder | Verwenden das native Encoding des angeschlossenen `CLIP`. Die Sculpt-Funktion greift auf zugängliche Embedding-Tabellen zu, etwa CLIP in SDXL oder Qwen in Anima. Bei Anima bleiben die T5-Adapter-IDs erhalten. Erkannte Qwen-Chatvorlagen schützen Rollen und Sondertoken. |
@@ -50,10 +51,10 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 | Nodes | Voraussetzungen und Modellbeispiele |
 |---|---|
 | Ollama Prompt Refiner | Verwendet ein Ollama-Textmodell und gibt Strings aus. Die Zielprofile für Pony V6/V7, Illustrious, Anima, MOSS-Image, Krea 2, Z-Image und Wan 2.2 steuern das Promptformat. |
-| Ollama Hero Portrait | Erstellt Porträt-Prompts aus Helden-XML oder Text. Mit einem Ollama-Vision-Modell kannst du Pose, Hintergrund, Mimik und Kleidung einzeln aus Bildern übernehmen. [Workflow mit vier Vorlagen](../examples/oneko_ollama_hero_references.json) |
+| Ollama Hero Portrait | Erstellt Porträt-Prompts aus Helden-XML oder Text. Die [Charakterreferenz](../examples/README.md#charakterreferenz) ergänzt Gesicht und Frisur aus dem XML-Porträt oder einem angeschlossenen Bild. Pose, Hintergrund, Mimik und Kleidung bleiben unabhängig. **Mimik absichern** hält die erkannten Bewegungen im Porträttext fest und zeigt sie im Bericht. [Workflow mit vier Vorlagen](../examples/oneko_ollama_hero_references.json) |
 | Ollama Video Prompt Refiner | Verwendet ein Ollama-Textmodell und formatiert Text-Prompts für MiniMax H3 oder Wan 2.2. |
 | Ollama Vision Captioner | Benötigt ein `IMAGE` und ein Ollama-Modell mit Bildunterstützung. Bei einem Batch beschreibt die Node das erste Bild. |
-| Ollama Reference Prompt | Liefert einen englischen Prompt, sechs Präprompt-Texte für den Refiner oder beides. Wähle Rolle und Position pro Bild. **Gesichtsausdruck** übernimmt natürliche und überzeichnete Mimik einschließlich Augenformen, Schmollbacken und Anime-Symbolen pro Figur. **Hintergrund** berücksichtigt Tageszeit und markante Details. [Style](../examples/README.md#stilreferenz) trennt Bildmedium, Zeichentechnik, Ornamentik und Formensprache. Die Node prüft Vorgaben zu Körperhaltung, Gegenständen und Bildausschnitt. Die Präprompt-Füllung lässt unbelegte Bereiche leer oder ergänzt sie passend zur Szene. Detailgrad, `temperature` (1.0), `top_p` (0.95) und `top_k` (64) sind einstellbar. [Rollen und Verkabelung](../examples/README.md#ollama-reference-prompt) |
+| Ollama Reference Prompt | Liefert einen englischen Prompt, sechs Präprompt-Texte für den Refiner oder beides. Wähle Rolle und Position pro Bild. [Mimik absichern](../examples/README.md#mimik-in-prompt-und-präprompt) ordnet Augen, Brauen, Mund und Comic-Symbole im Prompt und Präprompt der jeweiligen Figur zu. **Hintergrund** berücksichtigt Tageszeit und markante Details. [Style](../examples/README.md#stilreferenz) trennt Bildmedium, Zeichentechnik, Ornamentik und Formensprache. Die Node prüft Vorgaben zu Körperhaltung, Gegenständen und Bildausschnitt. Die Präprompt-Füllung lässt unbelegte Bereiche leer oder ergänzt sie passend zur Szene. Detailgrad, `temperature` (1.0), `top_p` (0.95) und `top_k` (64) sind einstellbar. [Rollen und Verkabelung](../examples/README.md#ollama-reference-prompt) |
 | MiniMax H3 Prompt Builder, Random Vocab String List, Multi Vocab String List | Setzen lokale Texte und Vokabular zusammen. Beim H3-Builder folgt die Ausgabe dem H3-Promptformat. |
 | Wan 2.2 Video Settings, Wan 2.2 Run Manifest, Wan 2.2 Continuation Plan, Wan 2.2 Continuation Record, Wan 2.2 Continuation Manifest | Erzeugen Einstellungen und Metadaten für TI2V-/Fortsetzungsworkflows anhand von Auflösung, Länge und Iterationen. Die eigentliche Generierung erfolgt in den nachgeschalteten Nodes. |
 | Wan 2.2 TI2V Latent | Erzeugt das Video-Latent für **Wan 2.2 TI2V-5B** mit 48 Kanälen, räumlichem Faktor 16 und zeitlichem Faktor 4. I2V benötigt ein Eingabebild und die passende Wan-2.2-VAE. |
@@ -70,6 +71,7 @@ Zusätzliche Bildreferenzen in HiResFix und Remaster wirken bei Modellen, die `r
 |---|---|---|
 | `OnekoCheckpointCyclerLoader` | [Checkpoint Cycler Loader (Oneko)](../nodes/checkpoint_cycler_loader.py) | `MODEL, CLIP, VAE`, 3 × `STRING`, 9 Sampler-Ausgänge |
 | `OnekoDiffusionClipVaeCyclerLoader` | [Diffusion Model + CLIP + VAE Cycler Loader (Oneko)](../nodes/diffusion_clip_vae_cycler_loader.py) | `MODEL, CLIP, VAE`, 6 × `STRING`, 9 Sampler-Ausgänge |
+| `OnekoOllamaCLIPLoader` | [Ollama CLIP Loader (Oneko)](../nodes/ollama_clip_loader.py) | `CLIP`, `STRING` mit Profil, Tag und Gerät |
 
 Beide Loader bieten am Ende dieselben neun Ausgänge wie **Auto Sampler Settings**. Mit `sampler_mode` einschalten. Das optionale Feld `model_type` nimmt freie Bezeichnungen an. Die [gemeinsame Modelldatenbank](../examples/README.md#zentrale-modelldatenbank) erfasst pro Datei einmal die automatisch erkannten Werte. Manuelle Datei- und Typvorgaben bleiben separat erhalten.
 
@@ -83,15 +85,21 @@ Bei automatischem Modellwechsel begrenzt `control_filter_list` auch die Modellau
 |---|---|---|
 | `OnekoOllamaPromptRefiner` | [Ollama Prompt Refiner (Oneko)](../nodes/ollama_prompt_refiner.py) | `STRING, STRING, STRING, STRING, STRING, STRING, STRING, STRING` |
 | `OnekoOllamaReferencePrompt` | [Ollama Reference Prompt (Oneko)](../nodes/ollama_reference_prompt.py) | `STRING, STRING, STRING, STRING, STRING, STRING, STRING` |
-| `OnekoOllamaHeroPortrait` | [Ollama Hero Portrait (Oneko)](../nodes/ollama_hero_portrait.py) | `STRING positive, STRING negative, STRING character_summary, STRING report, STRING filename_hero_name` |
+| `OnekoOllamaHeroPortrait` | [Ollama Hero Portrait (Oneko)](../nodes/ollama_hero_portrait.py) | `STRING positive, STRING negative, STRING character_summary, STRING report, STRING filename_hero_name, STRING fidelity_report, IMAGE character_reference` |
 | `OnekoOllamaVideoPromptRefiner` | [Ollama Video Prompt Refiner (Oneko)](../nodes/ollama_video_prompt_refiner.py) | `STRING, STRING, STRING` |
 | `OnekoOllamaVisionCaptioner` | [Ollama Vision Captioner (Oneko)](../nodes/ollama_vision_captioner.py) | `STRING, STRING, STRING, STRING, STRING` |
 
 Der **Ollama Prompt Refiner** bietet für `moss_image` eine englische Szenenbeschreibung, geordnete Tags und ein experimentelles JSON-Layout. Im Standardmodus beginnt `positive` mit Stil und Bildaufbau. Es folgen die einzelnen Motive, ihre räumlichen Beziehungen und das Licht. `moss_negative=guide` ergänzt auf Wunsch die Empfehlung für MOSS-Image-Base. Das Profil `anima` kombiniert eine kurze Tagzeile mit einer englischen Beschreibung. [Bedienung und Beispiele](../examples/README.md#moss-ollama-prompt-refiner).
 
-**Ollama Hero Portrait** erzeugt aus einer Helden-Software-XML oder einer Textbeschreibung einen Porträt-Prompt. Die vier optionalen Bildeingänge nutzen dieselbe Analyse wie **Ollama Reference Prompt**. Ein Bild ersetzt jeweils den Text für Pose oder Hintergrund, die gewählte Mimik oder die Inventarkleidung. Die übrigen Angaben stammen weiterhin vom Helden und aus den Menüs für Bildausschnitt, Ansicht, Stil, Licht und Ausrüstung. Ohne Bild genügt ein Ollama-Textmodell. [Bedienung und Beispiele](../examples/README.md#ollama-hero-portrait)
+**Ollama Hero Portrait** erzeugt aus einer Helden-Software-XML oder einer Textbeschreibung einen Porträt-Prompt. Die vier Eingänge für Pose, Hintergrund, Mimik und Kleidung nutzen dieselbe Analyse wie **Ollama Reference Prompt**. Ein Bild ersetzt jeweils den Text für Pose oder Hintergrund, die gewählte Mimik oder die Inventarkleidung. Die übrigen Angaben stammen weiterhin vom Helden und aus den Menüs für Bildausschnitt, Ansicht, Stil, Licht und Ausrüstung. Ohne Bild genügt ein Ollama-Textmodell. [Bedienung und Beispiele](../examples/README.md#ollama-hero-portrait)
 
 Ollama übersetzt einzelne Angaben und wählt vorhandene Inventareinträge. Die Node prüft Pflichtangaben und Inventarverweise und ergänzt bei Amaunir und Firnelfen eine knappe visuelle Spezieserklärung. Die Übersetzungsgenauigkeit bleibt modellabhängig. `document_text` hat Vorrang vor `document_path`. Bei mehreren Helden wählt `hero_name` den Eintrag. Änderungen am Dateiinhalt lösen eine neue Ausführung aus. Der fünfte Ausgang `filename_hero_name` liefert den dateitauglichen Namen des eingelesenen Helden. Mit `filename_modelname` des Bildmodell-Loaders lässt er sich zum Speicherpräfix kombinieren.
+
+[**Charakterreferenz**](../examples/README.md#charakterreferenz) liest das zur ausgewählten Figur gehörende Porträt. Der optionale Eingang **Charakterreferenz (Bild)** hat Vorrang. Der Ausgang `character_reference` liefert das Bild in Originalauflösung für die Vorschau oder eine kompatible Bildkonditionierung. Ohne Porträt arbeiten die Textausgänge weiter.
+
+[**XML-Treue und Ausrüstungssets**](../examples/README.md#xml-treue-und-ausrüstungssets) schützen dokumentierte Merkmale und erlauben die Auswahl von Waffenhand, Rüstung und individuell benannten Gegenständen. Der Ausgang `fidelity_report` zeigt die geprüften Textbausteine, Korrekturen und offenen Angaben. [Beispiel mit zwei Sets](../examples/oneko_ollama_hero_xml_treue.json)
+
+Der optionale [**Negativprompt**](../examples/README.md#eigener-negativprompt) (`negative_prompt`) nimmt Text oder eine `STRING`-Verbindung an. Die Node hängt den Text lokal an die bisherigen Ausschlüsse an. Schalte **Automatische Ausschlüsse** (`auto_negative`) aus, um nur deinen Text zu verwenden. Bei **Krea 2 Turbo** bleibt `negative` leer.
 
 Unter [**Promptform**](../examples/README.md#promptformen-für-heldenporträts) stehen zusätzlich zu natürlicher Sprache, Tags und den beiden Krea-2-Varianten **Anima** und **MOSS-Image** zur Wahl. Anima setzt eine englische Tagzeile vor den Text. MOSS-Image beschreibt zunächst Stil und Bildaufbau, dann die Figur und zuletzt die Umgebung. Beide Formate übernehmen die gewählte Promptsprache für den Beschreibungstext.
 

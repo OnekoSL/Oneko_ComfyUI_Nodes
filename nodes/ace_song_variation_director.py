@@ -10,6 +10,7 @@ from .ollama_prompt_refiner import (
     OLLAMA_CONTEXT_LENGTH_CHOICES,
     _available_ollama_models,
     _extract_json_object,
+    _offset_ollama_seed,
     _request_ollama,
     _unload_after_run,
 )
@@ -589,7 +590,7 @@ class OnekoAceSongVariationDirector:
                             ollama_url,
                             ollama_model,
                             _build_repair_prompt(prompt, response, initial_error),
-                            int(seed) + 1,
+                            _offset_ollama_seed(seed),
                             0.0,
                             1.0,
                             timeout_seconds,

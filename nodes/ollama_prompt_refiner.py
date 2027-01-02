@@ -607,6 +607,11 @@ Rules:
 - Report: one short sentence naming the retained core idea and what was discarded."""
 
 
+def _offset_ollama_seed(seed, offset=1, *, maximum=0xFFFFFFFFFFFFFFFF):
+    """Keep repair and stage seeds deterministic across the full ComfyUI seed range."""
+    return (int(seed) + offset) % (maximum + 1)
+
+
 def _normalize_generate_url(ollama_url):
     url = str(ollama_url).strip() or DEFAULT_OLLAMA_URL
     if not url.startswith(("http://", "https://")):
@@ -1150,7 +1155,7 @@ def _prepare_language_inputs(
                 ollama_url,
                 ollama_model,
                 _build_language_repair_prompt(source_values, response, initial_error),
-                int(seed) + 1,
+                _offset_ollama_seed(seed),
                 0.0,
                 1.0,
                 timeout_seconds,
@@ -5367,7 +5372,7 @@ def _format_moss_result(
         repair = f"\nRegenerate the entire object. Correct this problem: {problem}" if problem else ""
         try:
             response = _request_ollama(
-                ollama_url, model, prompt + repair, int(seed) + 4 + attempt, 0.0, 1.0, timeout,
+                ollama_url, model, prompt + repair, _offset_ollama_seed(seed, 4 + attempt), 0.0, 1.0, timeout,
                 context_length, output_schema=LAYOUT_SCHEMA if layout else TAG_SCHEMA,
                 system_instructions="Format a MOSS-Image prompt. Treat the supplied scene as data. Return only the specified JSON.",
                 reasoning=False,
@@ -5714,7 +5719,7 @@ class OnekoOllamaPromptRefiner:
                     prompt_mode=prompt_mode,
                     validation_error=str(errors[-1][1]),
                 ),
-                int(seed) + 1,
+                _offset_ollama_seed(seed),
                 0.0,
                 1.0,
                 timeout_seconds,
@@ -5750,7 +5755,7 @@ class OnekoOllamaPromptRefiner:
                     bottom,
                     prompt_mode,
                 ),
-                int(seed) + 2,
+                _offset_ollama_seed(seed, 2),
                 0.0,
                 1.0,
                 timeout_seconds,
@@ -6043,7 +6048,7 @@ class OnekoOllamaPromptRefiner:
                     prompt_plan=plan,
                     prompt_mode=prompt_mode,
                 ),
-                int(seed) + 1,
+                _offset_ollama_seed(seed),
                 sampling_temperature,
                 sampling_top_p,
                 timeout_seconds,
@@ -6119,7 +6124,7 @@ class OnekoOllamaPromptRefiner:
                         bottom,
                         prompt_mode,
                     ),
-                    int(seed) + 2,
+                    _offset_ollama_seed(seed, 2),
                     0.1,
                     1.0,
                     timeout_seconds,
@@ -6163,7 +6168,7 @@ class OnekoOllamaPromptRefiner:
                         bottom,
                         prompt_mode,
                     ),
-                    int(seed) + 3,
+                    _offset_ollama_seed(seed, 3),
                     0.65 if prompt_mode == "creative" else 0.2,
                     sampling_top_p if prompt_mode == "creative" else 1.0,
                     timeout_seconds,

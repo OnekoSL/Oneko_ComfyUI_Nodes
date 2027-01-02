@@ -187,6 +187,7 @@ Der Baron hat fast ausgespielt!"""
             result = director.OnekoAceSongVariationDirector().direct(**_kwargs())
 
         self.assertEqual(request.call_count, 2)
+        self.assertEqual([call.args[3] for call in request.call_args_list], [42, 43])
         self.assertEqual(json.loads(result[3])["status"], "ok")
         repair_call = request.call_args_list[1]
         self.assertEqual(repair_call.args[4], 0.0)

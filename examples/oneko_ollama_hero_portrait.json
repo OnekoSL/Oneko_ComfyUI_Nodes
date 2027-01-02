@@ -1,6 +1,6 @@
 {
   "id": "b481becf-2cd9-4d7c-8358-da2b34f61b25",
-  "revision": 0,
+  "revision": 1,
   "last_node_id": 5,
   "last_link_id": 4,
   "nodes": [
@@ -219,6 +219,54 @@
             "name": "term_explanations"
           },
           "link": null
+        },
+        {
+          "name": "pose_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "background_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "expression_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "clothing_image",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "protect_expression",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "protect_expression"
+          },
+          "link": null
+        },
+        {
+          "name": "negative_prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "negative_prompt"
+          },
+          "link": null
+        },
+        {
+          "name": "auto_negative",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "auto_negative"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -290,7 +338,10 @@
         "Beispielheldin Liora: 30 Jahre alte elfische Botin, weiblich, 178 cm, schlanke Gestalt, spitze Ohren, graue Augen und langes dunkelbraunes Haar. Sie trägt einen dunkelgrünen Wollumhang, ein schlichtes Leinenhemd, einen braunen Ledergürtel und robuste Stiefel. Ein kleiner silberner Blattanhänger ist ihr einziges Schmuckstück.",
         "",
         "Ausführlich",
-        ""
+        "",
+        true,
+        "helmet, crown",
+        true
       ],
       "widgets_values_named": {
         "pose": "Steht entspannt, eine Hand am Umhangverschluss, blickt aufmerksam zur Seite.",
@@ -318,7 +369,10 @@
         "document_text": "Beispielheldin Liora: 30 Jahre alte elfische Botin, weiblich, 178 cm, schlanke Gestalt, spitze Ohren, graue Augen und langes dunkelbraunes Haar. Sie trägt einen dunkelgrünen Wollumhang, ein schlichtes Leinenhemd, einen braunen Ledergürtel und robuste Stiefel. Ein kleiner silberner Blattanhänger ist ihr einziges Schmuckstück.",
         "hero_name": "",
         "prompt_detail": "Ausführlich",
-        "term_explanations": ""
+        "term_explanations": "",
+        "protect_expression": true,
+        "negative_prompt": "helmet, crown",
+        "auto_negative": true
       }
     },
     {

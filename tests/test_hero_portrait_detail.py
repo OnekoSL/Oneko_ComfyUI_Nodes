@@ -8,6 +8,7 @@ import pytest
 import execution
 import nodes as core_nodes
 from comfy_extras.nodes_preview_any import PreviewAny
+from comfy_extras.nodes_primitive import StringMultiline
 
 from Oneko_ComfyUI_Nodes.nodes import ollama_hero_portrait as portrait
 from Oneko_ComfyUI_Nodes.nodes.hero_document import load_hero_document
@@ -73,20 +74,27 @@ def test_detail_and_glossary_widgets_follow_all_existing_optional_inputs():
     ]
     assert optional == [
         "document_path", "document_text", "hero_name", "prompt_detail", "term_explanations",
-        "pose_image", "background_image", "expression_image", "clothing_image",
+        "pose_image", "background_image", "expression_image", "clothing_image", "protect_expression",
+        "negative_prompt", "auto_negative", "xml_fidelity", "use_visual_notes", "transformation_level",
+        "equipment_set", "equipment_selection", "protected_features", "character_image",
+        "use_xml_portrait", "character_details",
     ]
     inputs = {item.id: item for item in definition.inputs}
+    assert inputs["protect_expression"].default is True
+    assert inputs["negative_prompt"].default == ""
+    assert inputs["auto_negative"].default is True
     assert inputs["prompt_detail"].options == ["Kompakt", "Ausführlich", "Sehr ausführlich"]
     assert inputs["prompt_detail"].default == "Ausführlich"
     assert inputs["term_explanations"].default == ""
     assert inputs["term_explanations"].multiline
     assert inputs["term_explanations"].dynamic_prompts is False
     assert [output.id for output in definition.outputs] == [
-        "positive", "negative", "character_summary", "report", "filename_hero_name",
+        "positive", "negative", "character_summary", "report", "filename_hero_name", "fidelity_report", "character_reference",
     ]
 
 
-def test_native_validation_accepts_old_api_prompt_without_new_optional_fields():
+@pytest.mark.parametrize("linked_negative", [False, True])
+def test_native_validation_accepts_legacy_prompt_with_or_without_negative_link(linked_negative):
     inputs = {item.id: item.default for item in schema().inputs
               if not item.optional or item.id in ("document_path", "document_text", "hero_name")}
     inputs["document_text"] = HERO_XML
@@ -94,9 +102,14 @@ def test_native_validation_accepts_old_api_prompt_without_new_optional_fields():
         "1": {"class_type": "OnekoOllamaHeroPortrait", "inputs": inputs},
         "2": {"class_type": "PreviewAny", "inputs": {"source": ["1", 0]}},
     }
+    if linked_negative:
+        graph["3"] = {"class_type": "PrimitiveStringMultiline", "inputs": {"value": "helmet, crown"}}
+        inputs["negative_prompt"] = ["3", 0]
+        graph["2"]["inputs"]["source"] = ["1", 1]
     with patch.object(portrait, "_available_ollama_models", return_value=["local-model"]), \
          patch.dict(core_nodes.NODE_CLASS_MAPPINGS, {
              "OnekoOllamaHeroPortrait": portrait.OnekoOllamaHeroPortrait, "PreviewAny": PreviewAny,
+             "PrimitiveStringMultiline": StringMultiline,
          }):
         valid, error, outputs, node_errors = asyncio.run(execution.validate_prompt("portrait-detail-legacy", graph, None))
     assert valid, (error, node_errors)
@@ -129,7 +142,7 @@ def test_selected_detail_reaches_ollama_and_local_report_without_changing_respon
         assert request.call_args.kwargs["output_schema"]["required"] == ["descriptions"]
         assert "Ollama-Ausarbeitung für 2 Textfelder übernommen." in result[3]
     assert detail in result[3]
-    assert len(result) == 5
+    assert len(result) == 7
     assert result[4] == "Alinde_Ehrwald"
 
 

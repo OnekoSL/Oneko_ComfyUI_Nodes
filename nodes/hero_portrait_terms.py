@@ -28,6 +28,16 @@ _PROFESSIONS = {
     "hexe": ("Hexe", "witch"),
     "hexe: schwester des wissens": ("Hexe", "witch"),
     "hexe: verschwiegene schwester": ("Hexe", "witch"),
+    "jahrmarktskämpfer": ("Jahrmarktskämpfer", "fairground fighter"),
+    "jahrmarktskämpferin": ("Jahrmarktskämpferin", "fairground fighter"),
+    "auelfischer kämpfer, wanderer": ("Auelfischer Kämpfer, Wanderer", "wandering elven fighter"),
+    "handwerker, tätowierer": ("Handwerker, Tätowierer", "artisan and tattoo artist"),
+    "gaukler: gaukler": ("Gaukler", "street performer"),
+    "fischer: fischer": ("Fischer", "fisherman"),
+    "soldat/leichtes fußvolk".casefold(): ("Soldat des leichten Fußvolks", "light infantry soldier"),
+    "taugenichts/taugenichts/stutzer": ("Taugenichts, Stutzer", "idle dandy"),
+    "kurtisane": ("Kurtisane", "courtesan"),
+    "zauberweber": ("Zauberweber", "spellweaver"),
 }
 
 # The first source establishes a clothing item without a specific cut. The

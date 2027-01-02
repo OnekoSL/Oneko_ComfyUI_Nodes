@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0 — 2027-01-02
+
+Mit dem **Ollama CLIP Loader** umfasst Oneko 54 Nodes. Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu. Die bisherigen Anschlüsse behalten ihre Positionen. [Hinweise zum Umstieg](docs/MIGRATION.md#umstieg-auf-0120)
+
+- **[Ollama CLIP Loader](examples/README.md#ollama-clip-loader)** nutzt lokale GGUF-Gewichte aus Ollama als Textencoder für Anima, MOSS-Image und Krea 2. Dafür brauchst du [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF). Die Node arbeitet ohne laufenden Ollama-Dienst und ohne zweite Modelldatei. [Beispielworkflow](examples/oneko_ollama_clip_loader.json)
+- **[Ollama Hero Portrait](examples/README.md#charakterreferenz)** übernimmt Gesicht und Frisur aus dem verknüpften XML-Porträt oder einem angeschlossenen Bild. Der neue Ausgang `character_reference` gibt das Bild in Originalauflösung weiter.
+- Mit **[XML-Treue und Ausrüstungssets](examples/README.md#xml-treue-und-ausrüstungssets)** wählst du geschützte Merkmale, Rüstung und Waffen pro Hand. Der Ausgang `fidelity_report` zeigt Ergänzungen, Korrekturen und offene Angaben. Ein [eigener Negativprompt](examples/README.md#eigener-negativprompt) kann die automatischen Ausschlüsse ergänzen oder ersetzen. Bei Krea 2 Turbo bleibt der Negativprompt leer.
+- **[Ollama Reference Prompt](examples/README.md#mimik-in-prompt-und-präprompt)** und **Ollama Hero Portrait** können erkannte Gesichtsausdrücke im Text sichern. **Ollama Regional Conditioning** beschreibt bei fest zugeordneter Mimik zuerst die gemeinsame Handlung und behält die Gesichtszüge in den jeweiligen Regionen.
+- Bei einer erneuten Bildanalyse oder Textkorrektur verwenden die drei Referenz-Nodes den nächsten Ollama-Seed. Der Bild-Seed bleibt gleich. Auch die Refiner, Vision Captioner, Verse Maker und ACE Song Director berücksichtigen bei Folgeschritten die Obergrenze des Seeds.
+
 ## 0.11.0 — 2026-12-30
 
 Mit **Ollama Regional Conditioning** umfasst Oneko 53 Nodes. Starte ComfyUI nach dem Update neu und lade den Browser-Tab mit **Strg+F5** neu.

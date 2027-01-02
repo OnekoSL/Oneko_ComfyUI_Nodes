@@ -135,7 +135,7 @@ def _prefix(text, style):
     return (style + " " + text).rstrip()
 
 
-def apply(fields, styles, profile, *, axes=None, warnings=None):
+def apply(fields, styles, profile, *, axes=None, warnings=None, scene_first=False):
     """Add the selected traits once, after content validation, to active outputs only."""
     if not styles:
         return
@@ -144,7 +144,12 @@ def apply(fields, styles, profile, *, axes=None, warnings=None):
         text = fields["prompt"]
         # A normalized Anima tag line must remain the first line.
         header, sep, body = text.partition("\n")
-        if profile == "anima" and sep and not header.endswith((".", "!", "?")):
+        if scene_first:
+            scene = text.rstrip()
+            if shared.casefold() not in scene.casefold():
+                stop = "" if not scene or scene.endswith((".", "!", "?")) else "."
+                fields["prompt"] = (scene + stop + " " + shared).strip()
+        elif profile == "anima" and sep and not header.endswith((".", "!", "?")):
             fields["prompt"] = header + sep + _prefix(body, shared)
         else:
             fields["prompt"] = _prefix(text, shared)

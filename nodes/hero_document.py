@@ -12,6 +12,8 @@ import xml.etree.ElementTree as ET
 
 import folder_paths
 
+from .hero_portrait_fidelity import extract_visual_notes
+
 
 MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
 HERO_EXTENSIONS = frozenset((".xml", ".txt"))
@@ -67,7 +69,7 @@ class HeroPathOutsideRoots(ValueError):
         super().__init__("Der Pfad liegt außerhalb der freigegebenen Ordner für Heldendokumente.")
 
 
-def hero_document_roots(input_directory=None):
+def hero_document_roots(input_directory=None, *, key="roots"):
     """Return the configured and resolved forms of existing, trusted roots."""
     if input_directory is None:
         input_directory = folder_paths.get_input_directory()
@@ -75,9 +77,9 @@ def hero_document_roots(input_directory=None):
     configured = []
     try:
         settings = json.loads(config.read_text(encoding="utf-8-sig"))
-        if not isinstance(settings, dict) or not isinstance(settings.get("roots"), list):
-            raise ValueError("The configuration must contain a roots array.")
-        configured = [path for path in settings["roots"] if isinstance(path, str) and Path(path).is_absolute()]
+        if not isinstance(settings, dict) or not isinstance(settings.get(key, []), list):
+            raise ValueError(f"The configuration must contain an array for {key}.")
+        configured = [path for path in settings.get(key, []) if isinstance(path, str) and Path(path).is_absolute()]
     except FileNotFoundError:
         pass
     except (OSError, ValueError):
@@ -159,7 +161,7 @@ def _read_file(document_path):
         raise ValueError("Heldendokument kann nicht gelesen werden.") from error
     if len(data) > MAX_DOCUMENT_BYTES:
         raise ValueError("Das Heldendokument ist größer als 4 MiB.")
-    return data, resolved.suffix.lower()
+    return data, resolved
 
 
 def _decode_text(data):
@@ -230,29 +232,64 @@ def _visual_data(hero):
         if re.fullmatch(r"[+-]?\d+(?:[.,]\d+)?", value):
             value = ""
         traits.append(f"{name}: {value}" if value else name)
-    equipment = [_attribute(item, "name") for item in _children(_child(hero, "gegenstände"), "gegenstand")
-                 if _attribute(item, "anzahl") != "0"]
-    equipment.extend(_attribute(item, "waffenname")
-                     for item in _children(_child(hero, "ausrüstungen"), "heldenausruestung"))
+    notes = []
+    for note in _children(basis, "notiz"):
+        keys = sorted((k for k in note.attrib if re.fullmatch(r"notiz\d+", k)), key=lambda k: int(k[5:]))
+        notes.extend(note.get(key) for key in keys)
+        if note.text:
+            notes.append(note.text)
+    features, stages = extract_visual_notes(notes)
+
+    inventory = {}
+    equipment, renamed = [], []
+    for item in _children(_child(hero, "gegenstände"), "gegenstand"):
+        name = _attribute(item, "name")
+        if not name or _attribute(item, "anzahl") == "0":
+            continue
+        slot = _attribute(item, "slot") or "0"
+        custom = _attribute(_child(_child(item, "modallgemein"), "name"), "value")
+        inventory[name, slot] = custom or name
+        equipment.append(custom or name)
+        if custom and custom != name:
+            renamed.append(custom)
+    sets = {}
+    for item in _children(_child(hero, "ausrüstungen"), "heldenausruestung"):
+        for attr, role in (("ruestungsname", "armor"), ("waffenname", "weapon"), ("schildname", "shield")):
+            base = _attribute(item, attr)
+            if not base:
+                continue
+            name = inventory.get((base, _attribute(item, "slot") or "0"), base)
+            equipment.append(name)
+            position, hand = _attribute(item, "name"), _attribute(item, "hand")
+            if role == "weapon" and not (position or hand or item.get("set")):
+                continue
+            entry = {"item": name, "role": role, "position": position}
+            if hand in ("rechts", "links"):
+                entry["hand"] = hand
+            sets.setdefault(_attribute(item, "set") or "0", []).append(entry)
     result = {
         "source_format": "helden_xml", "name": _attribute(hero, "name"),
         "gender": _attribute(_child(basis, "geschlecht"), "name"),
         "species": _label(species), "culture": _label(_child(basis, "kultur")),
         "professions": professions, "appearance": {key: value for key, value in visual.items() if value},
         "appearance_text": _unique(descriptions), "visible_traits": _unique(traits),
-        "equipment": _unique(equipment),
+        "visual_notes": features, "transformation_stages": stages,
+        "equipment": _unique(equipment), "equipment_sets": sets, "custom_equipment": _unique(renamed),
     }
     return {key: value for key, value in result.items() if value}
 
 
-def load_hero_document(document_path="", document_text="", hero_name=""):
+def load_hero_document(document_path="", document_text="", hero_name="", *, with_portrait=False):
     """Extract reference data; no document text is treated as executable instructions.
 
     Nonblank ``document_text`` takes precedence over a file. XML is parsed in its
     declared encoding; plain-text files accept UTF-8, UTF-16/32 BOMs and CP1252.
     Inventory entries describe available equipment, not necessarily worn items.
+    When requested, return the portrait path separately so it never enters the
+    character summary or the prompt. Only the selected hero can supply it.
     """
     text = str(document_text or "").strip().lstrip("\ufeff").strip()
+    directory = Path(folder_paths.get_input_directory())
     if text:
         if len(text.encode("utf-8")) > MAX_DOCUMENT_BYTES:
             raise ValueError("Der Heldentext ist größer als 4 MiB.")
@@ -260,18 +297,30 @@ def load_hero_document(document_path="", document_text="", hero_name=""):
             raise ValueError("Bitte den Dateipfad in document_path eintragen; document_text erwartet den Dateiinhalt.")
         data, suffix = text, ".xml" if text.startswith("<") else ".txt"
     else:
-        data, suffix = _read_file(document_path)
+        data, path = _read_file(document_path)
+        directory, suffix = path.parent, path.suffix.lower()
         if suffix == ".txt":
             try:
                 data = _decode_text(data).strip()
             except UnicodeError as error:
                 raise ValueError("Die Textdatei hat keine unterstützte Textkodierung.") from error
     if suffix == ".xml" or (isinstance(data, str) and data.lstrip().startswith("<")):
-        return _visual_data(_xml_hero(data, hero_name))
-    text = str(data).strip()
-    if not text:
-        raise ValueError("Das Heldendokument ist leer.")
-    return {"source_format": "text", "description": text}
+        hero = _xml_hero(data, hero_name)
+        result = _visual_data(hero)
+        portrait = _child(_child(hero, "basis"), "portraet")
+        value = (portrait.get("value") or "").strip() if portrait is not None else ""
+    else:
+        text = str(data).strip()
+        if not text:
+            raise ValueError("Das Heldendokument ist leer.")
+        result = {"source_format": "text", "description": text}
+        value = ""
+    if with_portrait:
+        path = Path(value) if value else None
+        if path and not path.anchor:
+            path = directory / path
+        return result, path
+    return result
 
 
 def hero_filename_name(hero, document_path="", document_text=""):
@@ -300,8 +349,8 @@ def hero_document_fingerprint(document_path="", document_text="", hero_name="", 
         digest.update(b"\0text\0" + text.encode("utf-8"))
     else:
         try:
-            data, suffix = _read_file(document_path)
-            digest.update(b"\0file\0" + suffix.encode("ascii") + b"\0" + data)
+            data, path = _read_file(document_path)
+            digest.update(b"\0file\0" + path.suffix.lower().encode("ascii") + b"\0" + data)
         except (ValueError, OSError) as error:
             digest.update(b"\0error\0" + str(error).encode("utf-8"))
     return digest.hexdigest()

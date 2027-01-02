@@ -1,5 +1,19 @@
 # Migration zu Oneko
 
+## Umstieg auf 0.12.0
+
+Der neue [Ollama CLIP Loader](../examples/README.md#ollama-clip-loader) ist optional. Nur für diesen Loader brauchst du ein passendes lokales Ollama-Modell und ein aktives ComfyUI-GGUF. Deine bisherigen Loader und Verbindungen kannst du beibehalten.
+
+**Ollama Reference Prompt**, **Ollama Regional Conditioning** und **Ollama Hero Portrait** verwenden für eine erneute Bildanalyse oder Textkorrektur den nächsten Ollama-Seed. Das gilt auch, wenn der erste Entwurf brauchbar ist und nur einzelne Vorgaben fehlen. Dadurch kann sich ein korrigierter Text bei gleichem Startwert gegenüber der früheren Version ändern. Der erste Versuch, unabhängige Anfragen und der Bild-Seed bleiben unverändert. Nach dem höchsten einstellbaren Seed der jeweiligen Node folgt 0. Bestehende Workflows benötigen keine Anpassung.
+
+**Ollama Reference Prompt** und **Ollama Hero Portrait** erhalten den optionalen Schalter **Mimik absichern** (`protect_expression`). Er ist standardmäßig an. Vorhandene Workflows mit Mimikbildern können deshalb bei gleichem Seed andere Texte liefern. Schalte ihn für die frühere Verarbeitung aus. Die bisherigen Anschlüsse behalten ihre Reihenfolge.
+
+Bei **Ollama Hero Portrait** folgen die optionalen Eingaben [**Negativprompt**](../examples/README.md#eigener-negativprompt) und **Automatische Ausschlüsse**. Mit leerem Text und eingeschalteter Automatik bleibt die bisherige Ausgabe von `negative` erhalten. Bestehende Verbindungen können bleiben.
+
+[**XML-Treue**](../examples/README.md#xml-treue-und-ausrüstungssets) ergänzt weitere optionale Felder und den sechsten Ausgang `fidelity_report`. Die ersten fünf Ausgänge behalten ihre Positionen. **Ausgewogen** und **Visuelle Notizen** sind voreingestellt. Bekannte Farben, erkannte Notizmerkmale und individuelle Inventarnamen können den Prompt bei gleichem Seed ändern. **Sichtbare Ausrüstung** bleibt die Standardauswahl. Für feste Waffen und Rüstung **XML-Ausrüstungsset** wählen. ComfyUI neu starten und den Tab mit **Strg+F5** aktualisieren.
+
+[**Charakterreferenz**](../examples/README.md#charakterreferenz) ergänzt am Ende `character_image`, `use_xml_portrait` und `character_details`. Der siebte Ausgang `character_reference` hat den Typ IMAGE und den Index 6. Direkte Python-Aufrufe erhalten sieben Werte. Ohne Porträt liefert nur der letzte Ausgang einen `ExecutionBlocker(None)`. Die bisherigen Textausgänge bleiben an ihren Positionen. Mit **XML-Porträt verwenden** kann der Prompt bei gleichem Seed um Bildmerkmale ergänzt werden. Für das frühere Verhalten den Schalter ausschalten und den Bildanschluss frei lassen.
+
 ## Umstieg auf 0.11.0
 
 Nach dem Neustart von ComfyUI die Browserseite mit **Strg+F5** aktualisieren. Die bisherigen Nodes behalten ihre IDs und Ausgangspositionen. Die vier neuen Bildeingänge von **Ollama Hero Portrait** sind optional. Vorhandene Textvorgaben gelten weiter, solange kein Bild für die jeweilige Rolle angeschlossen ist.

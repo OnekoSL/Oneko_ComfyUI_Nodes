@@ -1,0 +1,283 @@
+{
+  "id": "3a4282d3-5171-4f34-93f1-126e7af21554",
+  "revision": 0,
+  "last_node_id": 5,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "OnekoOllamaCLIPLoader",
+      "pos": [
+        40,
+        120
+      ],
+      "size": [
+        415,
+        152
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": [
+            4
+          ],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoOllamaCLIPLoader"
+      },
+      "widgets_values": [
+        "moss_image",
+        "[MOSS] qwen3.5-9b-cold-fusion-gain:Q8_0",
+        "auto"
+      ],
+      "title": "Ollama CLIP Loader (Oneko) · MOSS",
+      "color": "#203b39",
+      "bgcolor": "#284d49"
+    },
+    {
+      "id": 2,
+      "type": "OnekoT5EqualLengthBalancer",
+      "pos": [
+        525,
+        120
+      ],
+      "size": [
+        400,
+        390
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "tokenizer",
+          "type": "CLIP",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            2
+          ],
+          "slot_index": 0
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "positive_raw_tokens",
+          "type": "INT",
+          "links": null,
+          "slot_index": 2
+        },
+        {
+          "name": "negative_raw_tokens",
+          "type": "INT",
+          "links": null,
+          "slot_index": 3
+        },
+        {
+          "name": "effective_target",
+          "type": "INT",
+          "links": null,
+          "slot_index": 4
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 5
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoT5EqualLengthBalancer"
+      },
+      "widgets_values": [
+        0,
+        "A small bright blue songbird with an orange breast perches on a slender cherry tree branch covered with pale pink blossoms. Soft morning sunlight, clear pale sky in the background, closeup, detailed feathers.",
+        ""
+      ],
+      "title": "Positiver und negativer Prompt"
+    },
+    {
+      "id": 3,
+      "type": "OnekoConditioningAnalyzer",
+      "pos": [
+        990,
+        120
+      ],
+      "size": [
+        330,
+        75
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            3
+          ],
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoConditioningAnalyzer"
+      },
+      "widgets_values": [],
+      "title": "Positives Conditioning prüfen"
+    },
+    {
+      "id": 4,
+      "type": "OnekoJSONView",
+      "pos": [
+        990,
+        265
+      ],
+      "size": [
+        430,
+        315
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoJSONView"
+      },
+      "widgets_values": [],
+      "title": "Ergebnis der Textencodierung"
+    },
+    {
+      "id": 5,
+      "type": "OnekoJSONView",
+      "pos": [
+        40,
+        350
+      ],
+      "size": [
+        415,
+        160
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "OnekoJSONView"
+      },
+      "widgets_values": [],
+      "title": "Aktives Modell und Gerät"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "CLIP"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      3,
+      3,
+      1,
+      4,
+      0,
+      "STRING"
+    ],
+    [
+      4,
+      1,
+      1,
+      5,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.86,
+      "offset": [
+        25,
+        30
+      ]
+    }
+  },
+  "version": 0.4
+}

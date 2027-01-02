@@ -44,6 +44,7 @@ def test_default_model_and_paired_image_inputs(monkeypatch):
             assert config["options"] == ["Automatisch", "Links", "Rechts", "Oben", "Unten", "Mitte"]
     assert schema["instruction"][1]["display_name"] == "Gewünschte Szene"
     optional = inputs["optional"]
+    assert optional["protect_expression"][1]["default"] is True
     assert optional["output_mode"][1]["default"] == "Prompt"
     assert optional["fill_mode"][1]["default"] == "Nur Vorgaben"
     assert tuple(ref.OnekoOllamaReferencePrompt.RETURN_NAMES) == (
@@ -155,7 +156,9 @@ def test_selected_role_limits_evidence_and_supports_image_only_prompts(monkeypat
         assert chat.call_args.args[3] == "style"
     if role == "Gesichtsausdruck":
         assert chat.call_args.args[3] == "expression"
-    if role in {"Licht", "Farbpalette", "Pose", "Kameraperspektive"}:
+    if role == "Pose":
+        assert chat.call_args.args[3] == "pose"
+    if role in {"Licht", "Farbpalette", "Kameraperspektive", "Bildaufbau"}:
         assert chat.call_args.args[3] == "attributes"
     message = ref._scene_message("", [note], "z_image", "Use natural prose.")
     assert "Requested scene:" not in message["content"]
@@ -294,6 +297,25 @@ def test_truncated_or_malformed_prompt_is_rejected(monkeypatch, answer):
                        {"num_ctx": 4096, "num_predict": 256})
 
 
+@pytest.mark.parametrize("failure", [
+    {"message": {"content": "not JSON"}},
+    {"message": {"content": "{}"}},
+    {"message": {"content": '{"prompt": ""}'}},
+    {"done_reason": "length", "prompt_eval_count": 420},
+    RuntimeError("prediction aborted, token repeat limit reached"),
+])
+def test_text_retry_advances_only_its_own_seed_and_preserves_budget(offline, failure):
+    options = dict(seed=0x7FFFFFFFFFFFFFFF, num_ctx=2048, num_predict=1024, temperature=0.7, top_p=0.8)
+    original = options.copy()
+    offline.side_effect = [failure, _response({"prompt": "A forest."})]
+    answer = ref._chat_text(ref.DEFAULT_OLLAMA_URL, "test", {"role": "user", "content": "Forest"},
+                            "prompt", options)
+    first, retry = [call.args[1] for call in offline.call_args_list]
+    assert answer == "A forest." and first["options"] == options == original
+    truncated = isinstance(failure, dict) and failure.get("done_reason") == "length"
+    assert retry["options"] == {**original, "seed": 0, "num_predict": 1628 if truncated else 1024}
+
+
 def test_truncated_visual_answer_retries_with_room_for_reasoning(monkeypatch):
     attempts = []
     def post(url, payload, timeout_seconds):
@@ -341,6 +363,153 @@ def _notes(**changes):
     return {**values, **changes}
 
 
+_WINK = dict(expression="wink", intensity="clear", eyes_and_brows="one green iris",
+             mouth_and_cheeks="smile showing teeth", eye_left="closed", eye_right="open",
+             brows="one raised", lips="parted", teeth="visible", corners="both raised")
+_SMIRK = dict(expression="smirk", intensity="subtle", eyes_and_brows="green irises",
+              mouth_and_cheeks="closed lips", eye_left="open", eye_right="open",
+              brows="lowered", lips="closed", teeth="hidden", corners="one raised")
+
+
+@pytest.mark.parametrize("profile", ["anima", "krea2", "moss_image", "z_image"])
+@pytest.mark.parametrize("level", ["Kompakt", "Ausführlich"])
+def test_structured_faces_survive_an_indifferent_writer_in_both_outputs(offline, profile, level):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck", "position_1": "Rechts",
+            "image_2": image(0), "role_2": "Gesichtsausdruck", "position_2": "Links"}
+    caption = ("2girls, outdoors\n" if profile == "anima" else "") + "Two sisters sit together on a bench."
+    answer = _notes(prompt=caption, word_salad="Two sisters.", left="Black glasses.", right="Star hair clip.")
+    offline.side_effect = [_response(x) for x in (_WINK, _SMIRK, answer)]
+    output = ref.OnekoOllamaReferencePrompt.execute(
+        "Zwei Schwestern auf einer Bank.", "vision", profile, refs, output_mode="Beides", detail_level=level)
+    prompt, central, style, left, right, top, bottom = output.result
+    assert offline.call_count == 3 and not output.ui["reference_warnings"]
+    assert all("eye_left" in c.args[1]["format"]["required"] for c in offline.call_args_list[:2])
+    assert "green iris" not in offline.call_args.args[1]["messages"][-1]["content"] + prompt
+    assert "on the right shows a clear wink" in prompt and "on the left shows a subtle closed-lip smirk" in prompt
+    assert "one mouth corner raised" in left and "both eyes open" in left and "wink" not in left
+    assert "toothy smile" in right and "one eye firmly closed" in right and "smirk" not in right
+    assert "Black glasses" in left and "Star hair clip" in right
+    assert (central, style, top, bottom) == (answer["word_salad"], answer["style_anchor"], "", "")
+    if profile == "anima":
+        assert prompt.startswith("2girls, outdoors\n")
+
+
+@pytest.mark.parametrize("position,slot", [("Automatisch", 1), ("Mitte", 1), ("Oben", 5), ("Unten", 6)])
+def test_one_expression_only_goes_to_its_active_note(offline, position, slot):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck", "position_1": position}
+    notes = _notes(word_salad="A young elf.", left="", right="", top="An elf.", bottom="An elf.")
+    offline.side_effect = [_response(_WINK), _response(notes)]
+    output = ref.OnekoOllamaReferencePrompt.execute("Eine Elfe.", "vision", "krea2", refs, output_mode="Präprompt")
+    assert isinstance(output.result[0], ExecutionBlocker)
+    assert [i for i in range(1, 7) if "wink" in output.result[i]] == [slot]
+
+
+@pytest.mark.parametrize("profile", ["anima", "krea2", "moss_image"])
+def test_face_scene_checks_compact_prompt_even_with_complete_notes(offline, profile):
+    refs = dict(image_1=image(1), role_1="Gesichtsausdruck", position_1="Rechts",
+                image_2=image(0), role_2="Gesichtsausdruck", position_2="Links")
+    scene = ("Zwei erwachsene Schwestern sitzen auf einer Gartenbank. "
+             "Links trägt eine die runde schwarze Brille, rechts trägt die andere eine Sternspange.")
+    base = "Two adult sisters sit on a garden bench."
+    left = "The sister on the left wears round black-framed glasses."
+    right = "The sister on the right wears a star-shaped hairpin."
+    draft = _notes(prompt=base, word_salad=base, left=left, right=right)
+    correct = dict(draft, prompt=f"{base} {left} {right}", left=f"{left} {right}")
+    offline.side_effect = [_response(x) for x in (_WINK, _SMIRK, draft, correct)]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        scene, "vision", profile, refs, output_mode="Beides", detail_level="Kompakt", seed=193)
+    prompt, central, style, a, b, _, _ = out.result
+    assert prompt.startswith(correct["prompt"]) and prompt.count("glasses") == prompt.count("hairpin") == 1
+    assert a.startswith(left) and "hairpin" not in a and "smirk" in a
+    assert b.startswith(right) and "glasses" not in b and "wink" in b
+    assert (central, style) == (base, "Watercolor")
+    assert not out.ui["reference_warnings"] and offline.call_count == 4
+    for seed, call in enumerate(offline.call_args_list[2:], start=193):
+        message = call.args[1]["messages"][-1]["content"]
+        assert "image_1" not in message and "green iris" not in message
+        assert "star hair clip" in message and call.args[1]["options"]["seed"] == seed
+
+
+def test_face_scene_restores_only_missing_worn_accessories_after_bad_retry(offline):
+    refs = dict(image_1=image(1), role_1="Gesichtsausdruck", position_1="Rechts")
+    base = "Two women sit together."
+    offline.side_effect = [_response(_WINK), _response(dict(prompt=base)), RuntimeError("offline")]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        "Zwei Frauen. Links trägt sie eine rote Brille, rechts trägt sie eine Sternspange.",
+        "vision", "moss_image", refs, detail_level="Kompakt")
+    prompt = out.result[0]
+    assert prompt.startswith(base) and "on the left wears red glasses" in prompt
+    assert "on the right wears a star hair clip" in prompt and "on the right shows a clear wink" in prompt
+    assert isinstance(out.result[1], ExecutionBlocker) and not out.ui["reference_warnings"]
+
+
+def test_face_scene_ignores_negative_and_quoted_outfits(offline):
+    refs = dict(image_1=image(1), role_1="Gesichtsausdruck", position_1="Links")
+    base = 'Two sisters near a sign reading "Sternspange".'
+    offline.side_effect = [_response(_WINK), _response(dict(prompt=base))]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        'Zwei Schwestern vor einem Schild mit "Sternspange". Links trägt sie keine Brille.',
+        "vision", "krea2", refs, detail_level="Kompakt")
+    assert out.result[0].startswith(base) and "glasses" not in out.result[0]
+    assert "hair clip" not in out.result[0] and offline.call_count == 2
+
+
+def test_face_scene_retries_swapped_owners_without_duplicating_accessories(offline):
+    refs = dict(image_1=image(1), role_1="Gesichtsausdruck", position_1="Links")
+    swapped = "Two elves, left wears a star hair clip, right wears glasses."
+    offline.side_effect = [_response(_SMIRK), _response(dict(prompt=swapped)), _response(dict(prompt=swapped))]
+    out = ref.OnekoOllamaReferencePrompt.execute(
+        "Two elves. Left wears glasses, right wears a star hair clip.",
+        "vision", "anima", refs, detail_level="Kompakt")
+    assert offline.call_count == 3 and out.ui["reference_warnings"]
+    assert out.result[0].count("glasses") == out.result[0].count("hair clip") == 1
+
+
+@pytest.mark.parametrize("scene,expected", [("Zwei Frauen. Links schaut sie ernst.", False),
+                                            ("Zwei Frauen. Rechts schaut sie ernst.", True),
+                                            ("Beide lächeln.", False)])
+def test_expression_respects_written_scene_and_protects_only_its_subject(offline, scene, expected):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck", "position_1": "Links"}
+    offline.side_effect = [_response(_WINK), _response({"prompt": "Two women sit together."})]
+    output = ref.OnekoOllamaReferencePrompt.execute(scene, "vision", "krea2", refs)
+    assert ("wink" in output.result[0]) is expected
+    assert "green iris" not in offline.call_args.args[1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("profile,scene,answer", [
+    ("moss_image", "Ein Satz über eine Elfe.", "An elf winks."),
+    ("pony_v6", "Eine Elfe.", "score_9, elf, one eye closed"),
+    ("illustrious", "Eine Elfe.", "elf, one eye closed"),
+    ("wan2_2_video", "Eine Elfe.", "The elf winks, then looks up."),
+])
+def test_writer_uses_cleaned_cues_for_constrained_formats(offline, profile, scene, answer):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck"}
+    offline.side_effect = [_response(_WINK), _response({"prompt": answer})]
+    output = ref.OnekoOllamaReferencePrompt.execute(scene, "vision", profile, refs)
+    assert output.result[0] == answer
+    message = offline.call_args.args[1]["messages"][-1]["content"]
+    assert "one eye firmly closed" in message and "green iris" not in message
+
+
+def test_ambiguous_faces_are_left_to_the_writer(offline):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck", "position_1": "Links",
+            "image_2": image(0), "role_2": "Gesichtsausdruck", "position_2": "Links"}
+    offline.side_effect = [_response(x) for x in (_WINK, _SMIRK, {"prompt": "An elf."})]
+    output = ref.OnekoOllamaReferencePrompt.execute("Eine Elfe.", "vision", "krea2", refs)
+    assert output.result[0] == "An elf."
+    content = offline.call_args.args[1]["messages"][-1]["content"]
+    assert "one eye firmly closed" in content and "smirk" in content and "green iris" not in content
+
+
+def test_reference_expression_switch_restores_original_schema_and_writer(offline):
+    refs = {"image_1": image(1), "role_1": "Gesichtsausdruck"}
+    offline.side_effect = [_response(_WINK), _response({"prompt": "An elf with a clear wink."})]
+    output = ref.OnekoOllamaReferencePrompt.execute(
+        "Eine Elfe.", "vision", "krea2", refs, protect_expression=False, detail_level="Kompakt")
+    assert "eye_left" not in offline.call_args_list[0].args[1]["format"]["required"]
+    assert output.result[0] == "An elf with a clear wink."
+
+
 @pytest.mark.parametrize("side,other", [("Links", "Rechts"), ("Rechts", "Links")])
 def test_expressions_follow_positions_independently_of_identity(offline, side, other):
     refs = {"image_1": image(1), "role_1": "Gesichtsausdruck", "position_1": side,
@@ -362,7 +531,8 @@ def test_expressions_follow_positions_independently_of_identity(offline, side, o
     first, portrait, second, final = [call.args[1] for call in offline.call_args_list]
     assert first["format"] == second["format"]
     assert set(first["format"]["properties"]) == set(smile) | {
-        "intensity", "face_marks", "anime_eyes", "anime_mouth", "anime_symbol"}
+        "intensity", "face_marks", "anime_eyes", "anime_mouth", "anime_symbol",
+        "eye_left", "eye_right", "brows", "lips", "teeth", "corners"}
     assert set(portrait["format"]["properties"]) == {"face", "hair", "facial_hair"}
     assert "Bühne" not in first["messages"][0]["content"]
     assert first["messages"][0]["content"] == second["messages"][0]["content"]
@@ -470,9 +640,9 @@ def test_role_repair_reuses_all_observations_and_separates_style_vocabulary(offl
     out = ref.OnekoOllamaReferencePrompt.execute(instruction, "vision", profile, refs, seed=76)
     assert out.result[0] == corrected and out.ui["reference_warnings"] == []
     assert offline.call_count == 6
-    for call in offline.call_args_list[-2:]:
+    for seed, call in enumerate(offline.call_args_list[-2:], start=76):
         msg = call.args[1]["messages"][-1]
-        assert "images" not in msg and call.args[1]["options"]["seed"] == 76
+        assert "images" not in msg and call.args[1]["options"]["seed"] == seed
         assert "fluid pour painting" not in msg["content"] and "moustache" not in msg["content"]
         assert "high cheekbones" in msg["content"] and "dark hair" in msg["content"]
         assert "volumetric lighting, vivid colors, skin detail" in msg["content"]
@@ -758,9 +928,9 @@ def test_written_scene_overrides_later_conflicting_observations(offline, profile
     out = ref.OnekoOllamaReferencePrompt.execute(FOREST, "vision", profile, refs, seed=92)
     assert out.result[0] == FOREST_CAPTION and not out.ui["reference_warnings"]
     assert offline.call_count == 5
-    for call in offline.call_args_list[-2:]:
+    for seed, call in enumerate(offline.call_args_list[-2:], start=92):
         msg = call.args[1]["messages"][-1]
-        assert "images" not in msg and call.args[1]["options"]["seed"] == 92
+        assert "images" not in msg and call.args[1]["options"]["seed"] == seed
         evidence, _ = json.JSONDecoder().raw_decode(msg["content"].split("observations:\n")[1])
         assert [n["details"] for n in evidence] == [
             {"details": "misty woods at midnight", "time_of_day": "midnight", "landmark": "glowing mushrooms"},
@@ -1048,13 +1218,14 @@ def test_repeat_limit_in_combined_output_reuses_image_and_keeps_complete_sentenc
     assert out.result[1] == expected
     assert offline.call_count == 4
     assert [len(c.args[1]["messages"][-1].get("images", [])) for c in offline.call_args_list] == [1, 0, 0, 0]
-    assert all(c.args[1]["options"]["seed"] == 193 for c in offline.call_args_list)
+    assert [c.args[1]["options"]["seed"] for c in offline.call_args_list] == [193, 193, 194, 194]
 
 
 def test_vision_repeat_retries_once_but_does_not_mask_server_errors(offline):
     refs = dict(image_1=image(0), role_1="Style")
     offline.side_effect = [RuntimeError("token repeat limit reached"), _response(STYLE)]
-    ref.OnekoOllamaReferencePrompt.execute("", "vision", "anima", refs)
+    ref.OnekoOllamaReferencePrompt.execute("", "vision", "anima", refs, seed=52)
+    assert [c.args[1]["options"]["seed"] for c in offline.call_args_list] == [52, 53]
     first, second = [c.args[1]["messages"][0] for c in offline.call_args_list]
     assert first["images"] == second["images"] and first["content"] != second["content"]
     offline.side_effect = [RuntimeError("model missing")]
@@ -1105,7 +1276,9 @@ def test_clothing_truncation_retries_only_that_image_with_compact_schema(offline
     assert first["messages"][0]["images"] == retry["messages"][0]["images"]
     assert retry["messages"][0]["content"] != first["messages"][0]["content"]
     assert "Kleidung" in retry["messages"][0]["content"]
-    assert retry["options"] == {**first["options"], "num_predict": 3072}
+    assert retry["options"] == {**first["options"], "num_predict": 3072, "seed": 845520898635327}
+    assert all(c.args[1]["options"]["seed"] == 845520898635326
+               for i, c in enumerate(offline.call_args_list) if i != 3)
     assert retry["format"]["properties"]["source_only"]["enum"] == [""]
     assert retry["format"]["properties"]["details"]["maxLength"] == 240
     assert first["format"]["properties"]["details"]["maxLength"] == 768
@@ -1150,7 +1323,7 @@ def test_clear_subject_count_change_triggers_correction(offline, profile):
         "Eine einzige Frau links im verschneiten Wald.", "text", profile, {}, seed=43).result
     assert result[0] == correct
     assert offline.call_count == 2
-    assert all(call.args[1]["options"]["seed"] == 43 for call in offline.call_args_list)
+    assert [call.args[1]["options"]["seed"] for call in offline.call_args_list] == [43, 44]
 
 
 @pytest.mark.parametrize("role", ["Elfe", "Geigerin"])
@@ -1211,7 +1384,7 @@ def test_anima_detail_repair_preserves_the_corrected_prompt(offline):
     assert not output.ui["reference_warnings"]
     assert offline.call_count == 2
     assert "dress" in offline.call_args.args[1]["messages"][-1]["content"]
-    assert all(call.args[1]["options"]["seed"] == 42 for call in offline.call_args_list)
+    assert [call.args[1]["options"]["seed"] for call in offline.call_args_list] == [42, 43]
 
 
 @pytest.mark.parametrize("detail", ["dress", "leather"])
@@ -1413,12 +1586,20 @@ def test_truncated_combined_output_reuses_observations_and_matches_notes(offline
     assert prompt["format"]["required"] == ["prompt"]
     assert prompt["format"]["properties"]["prompt"] == combined["format"]["properties"]["prompt"]
     for payload in (preprompt, prompt):
-        assert payload["options"]["seed"] == 907
+        assert payload["options"]["seed"] == 908
         message = payload["messages"][-1]
         assert "images" not in message and "unfinished" not in message["content"]
         assert "low horizon" in message["content"] and "oval" in message["content"]
     assert all(value in prompt["messages"][-1]["content"] for value in notes.values())
     ref._unload_ollama_model.assert_called_once()
+
+
+def test_split_after_truncated_repair_advances_from_failed_seed(offline):
+    offline.side_effect = [
+        _response({}), {"done_reason": "length"}, _response(_notes()), _response({"prompt": "A forest."}),
+    ]
+    ref.OnekoOllamaReferencePrompt.execute("Forest", "test", "moss_image", {}, output_mode="Beides", seed=41)
+    assert [call.args[1]["options"]["seed"] for call in offline.call_args_list] == [41, 42, 43, 43]
 
 
 @pytest.mark.parametrize("fill_mode", ref.FILL_MODES)
@@ -1435,7 +1616,7 @@ def test_truncated_preprompt_shortens_notes_without_repeating_vision(offline, fi
         output_mode="Präprompt", fill_mode=fill_mode).result
     assert offline.call_count == 3
     _, first, retry = [call.args[1] for call in offline.call_args_list]
-    assert retry["options"] == {**first["options"], "num_predict": 5200}
+    assert retry["options"] == {**first["options"], "num_predict": 5200, "seed": 122}
     assert retry["messages"][-1]["content"].startswith(first["messages"][-1]["content"])
     assert "two short sentences" in retry["messages"][-1]["content"]
     assert "unfinished" not in retry["messages"][-1]["content"]

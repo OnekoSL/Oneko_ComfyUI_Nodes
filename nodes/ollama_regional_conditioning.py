@@ -223,6 +223,12 @@ def _regional_prompts(instruction, references, profile, sides, local_colors, mod
             convention = xl.instructions(profile, sides, paired, detail_level)
         else:
             convention = PAIR_STYLE[profile]
+            if profile == "anima" and expressions and expressions.cues:
+                convention += (
+                    " Open the scene with the subject count and shared action in a single view. "
+                    "When physical contact is requested, use the next sentence to show which body parts "
+                    "touch and how the pose connects the two subjects. Do not invent contact or extra gestures."
+                )
         if styles:
             instruction, quality = reference._separate_rendering(instruction, None in styles)
             if not instruction.strip() and not notes:
@@ -259,7 +265,8 @@ def _regional_prompts(instruction, references, profile, sides, local_colors, mod
         first, second = (xl.without_head_duplicates(fields[f"body_{i}"], fields[f"head_{i}"]) for i in (1, 2))
         heads = [fields[f"head_{i}"] if value is None else value.strip() for i, value in enumerate(overrides, 1)]
     texts = {"prompt": prompt, sides[0]: first, sides[1]: second}
-    style.apply(texts, styles, profile, axes=sides, warnings=warnings)
+    style.apply(texts, styles, profile, axes=sides, warnings=warnings,
+                scene_first=bool(expressions and expressions.cues))
     if tagged:
         xl.format_tags(texts, profile, sides)
     return texts["prompt"], texts[sides[0]], texts[sides[1]], *heads
@@ -355,7 +362,7 @@ class OnekoOllamaRegionalConditioning(io.ComfyNode):
                 io.Float.Input("start_percent", display_name="Regionen ab", default=0.0, min=0.0, max=1.0, step=0.01),
                 io.Float.Input("end_percent", display_name="Regionen bis", default=1.0, min=0.0, max=1.0, step=0.01,
                                tooltip="Außerhalb des Zeitfensters wirkt nur der gemeinsame Szenenprompt."),
-                io.Int.Input("seed", default=0, min=0, max=0x7fffffffffffffff,
+                io.Int.Input("seed", default=0, min=0, max=reference.MAX_REFERENCE_SEED,
                              control_after_generate=io.ControlAfterGenerate.fixed, tooltip="Seed für Ollama."),
                 io.String.Input("ollama_url", default=reference.DEFAULT_OLLAMA_URL, advanced=True),
                 io.Combo.Input("context_length", options=list(reference.OLLAMA_CONTEXT_LENGTH_CHOICES),

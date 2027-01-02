@@ -34,7 +34,7 @@ def test_beta57_preserves_existing_registration(monkeypatch):
 
 
 def test_package_contracts_and_frontend_targets():
-    assert len(package.NODE_CLASS_MAPPINGS) == 53
+    assert len(package.NODE_CLASS_MAPPINGS) == 54
     assert package.NODE_CLASS_MAPPINGS.keys() == package.NODE_DISPLAY_NAME_MAPPINGS.keys()
     for name, cls in package.NODE_CLASS_MAPPINGS.items():
         assert name.startswith("Oneko")
@@ -50,7 +50,7 @@ def test_package_contracts_and_frontend_targets():
         "OnekoAudioTrackSettings", "OnekoAudioTimelineMixer", "OnekoOllamaVerseMaker", "OnekoEmptyLatentAspectRatio",
         "OnekoDiTBlockNoisePatch", "OnekoOllamaHeroPortrait", "OnekoConditioningTokenRandomize",
         "OnekoModelWeightRandomize", "OnekoOllamaReferencePrompt", "OnekoJSONView", "OnekoSaveImage",
-        "OnekoAutoSamplerSettings", "OnekoOllamaRegionalConditioning",
+        "OnekoAutoSamplerSettings", "OnekoOllamaRegionalConditioning", "OnekoOllamaCLIPLoader",
     }
     frontend = "\n".join(f.read_text(encoding="utf-8") for f in (repo / "web").iterdir())
     assert "/oneko/ollama/models" in frontend

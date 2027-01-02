@@ -232,6 +232,72 @@ def written_cues(instruction):
             yield from _held_object(pos, text, action)
 
 
+_GLASSES = r"(?:eye)?glasses|spectacles"
+_HAIR_CLIP = r"hair[ -]?(?:clip|pin)|barrette"
+_FRAME_TERMS = {"rund": "round", "oval": "oval", "schwarz": "black", "rot": "red",
+                "blau": "blue", "grün": "green", "golden": "golden", "silbern": "silver"}
+
+
+def accessory_cues(instruction):
+    """Keep written accessories with their wearer, even when the prompt is compact."""
+    for pos, part in placed_clauses(instruction):
+        text = _NEGATIVE.sub(" ", part)
+        glasses = re.search(rf"\b(?:brille|{_GLASSES})\b", text)
+        if glasses:
+            words = []
+            for term in reversed(text[:glasses.start()].split()):
+                stem = re.sub(r"e[nmrs]?$", "", term)
+                word = _FRAME_TERMS.get(stem, term)
+                if word not in _FRAME_TERMS.values():
+                    break
+                words.insert(0, word)
+            tests = tuple("round|circular" if w == "round" else w for w in words)
+            yield Cue(pos, " ".join([*words, "glasses"]), (_GLASSES, *tests))
+        if re.search(rf"\b(?:sternspange|star(?:[ -]shaped)? (?:{_HAIR_CLIP}))\b", text):
+            yield Cue(pos, "a star hair clip", (_HAIR_CLIP, "star"))
+        elif re.search(rf"\b(?:haarspange|{_HAIR_CLIP})\b", text):
+            yield Cue(pos, "a hair clip", (_HAIR_CLIP,))
+
+
+def clean_face_scene(fields, accessories):
+    """Keep the other person's description out of a single-position refiner note."""
+    for pos in ("left", "right"):
+        text = fields.get(pos, "")
+        sections = caption_sections(text)
+        if pos in sections and not _LITERAL.search(text):
+            fields[pos] = re.sub(r"\s+(?:while|whereas)$", "", sections[pos].strip(), flags=re.I).rstrip(",;")
+    if any(c.patterns[0] == _GLASSES for c in accessories):
+        def plural(part):
+            return re.sub(r"\b(?:a|an) ((?:(?:round|oval|circular|thin|black|[\w-]+-framed) ){0,4})"
+                          r"(?:eyeglass|eyeglasses|glasses)\b", r"\1glasses", part, flags=re.I)
+        for key in fields:
+            if key != "style_anchor":
+                fields[key] = _outside_literals(fields[key], plural)
+
+
+def restore_accessories(fields, instruction, accessories):
+    """Only add a clearly worn item when absent. Never duplicate a swapped or conflicting one."""
+    for cue in accessories:
+        pos = cue.position
+        if pos not in REGION_HINTS:
+            continue
+        subject = target_clause(instruction, pos)
+        if not re.search(r"\b(?:trägt|tragend\w*|wears?|wearing)\b", subject) or _HELD.search(subject):
+            continue
+        noun = cue.patterns[0]
+        conflict = "monocle" if noun == _GLASSES else "brooch"
+        where = "on the " if pos in ("left", "right") else "at the "
+        for key in ("prompt", pos):
+            if key not in fields:
+                continue
+            text = fields[key].rstrip()
+            check = text if key == "prompt" else " ".join(fields.get(k, "") for k in REGION_HINTS)
+            if re.search(rf"\b(?:{noun}|{conflict})\b", _LITERAL.sub(" ", check), re.I):
+                continue
+            stop = "" if not text or text.endswith((".", "!", "?")) else "."
+            fields[key] = f"{text}{stop} The figure {where}{pos} wears {cue.phrase}.".strip()
+
+
 _HOCK_VERBS = {"hock": "crouch", "hocks": "crouches", "hockt": "crouches",
                "hocking": "crouching", "hocked": "crouched"}
 _BAD_EARS = re.compile(r"\b(?:spit|spitze[nmrs]?|spitz)[ -](?:ears?|ohren)\b", re.I)

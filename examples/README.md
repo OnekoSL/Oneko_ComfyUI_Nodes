@@ -1,5 +1,28 @@
 # Beispiele
 
+## Ollama CLIP Loader
+
+Öffne [den Test für Text-Conditioning](oneko_ollama_clip_loader.json). Wähle im **Ollama CLIP Loader (Oneko)** ein Profil und einen lokalen Ollama-Tag. Bei `auto` bestimmt der Tag das Profil. Mit **Run** prüfst du beide Prompts ohne Bildmodell. Die beiden Anzeigen liefern Modell und Gerät sowie die Form und die Werteprüfung des positiven Conditionings.
+
+| Profil | Sprachmodell | Was der Encoder liefert |
+|---|---|---|
+| `anima` | Qwen3 0.6B | 1.024 Werte pro Token sowie die T5-IDs und Gewichte für Animas Adapter |
+| `moss_image` | Qwen3.5 9B | 4.096 Werte pro Token aus der letzten Schicht mit der MOSS-Chatvorlage |
+| `krea2` | Qwen3-VL 4B | 12 Schichten mit je 2.560 Werten pro Token |
+
+Im Bildworkflow verbindest du `CLIP` mit den positiven und negativen **CLIP Text Encode**-Nodes oder mit dem Oneko-Balancer. Das Bildmodell und die VAE bleiben separat. `device=auto` nutzt ComfyUIs Gerätewahl. Mit `cpu` bleibt mehr Grafikspeicher fürs Bild frei. `gpu` verlangt ein verfügbares Beschleunigergerät. Der Loader ist für Textprompts ausgelegt. Bildreferenzen, Chat und Textgenerierung erfordern andere Nodes.
+
+**Voraussetzungen.** ComfyUI muss den gewählten Encoder enthalten. Aktiviere [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) mit seinen Abhängigkeiten. Die Gewichte stammen aus einem lokalen Ollama-Modell mit einer GGUF-Modellschicht. Projektoren werden übersprungen. Der Loader liest das Modell direkt, ohne Ollama-Dienst, Netzwerk oder zusätzliche Modelldatei. Beim Wechsel auf einen anderen Fine-Tune kann sich die Bildwirkung ändern.
+
+**Modellverzeichnis.** Der Loader sucht in dieser Reihenfolge nach dem Pfad zum gemeinsamen Ordner von `blobs` und `manifests` bzw. `manifests-v2`.
+
+1. Umgebungsvariable `ONEKO_OLLAMA_MODELS`
+2. Feld `models_dir` in `ComfyUI/user/__oneko/ollama_clip.json`, zum Beispiel `{"models_dir":"D:/Ollama/models"}`
+3. Umgebungsvariable `OLLAMA_MODELS`
+4. `~/.ollama/models`
+
+Nach einer Installation oder einem Modellwechsel aktualisierst du die Modellliste in ComfyUI. Mehrere Tags für dieselben Gewichte erscheinen unter dem kürzesten Namen. Architektur, Breite und Schichtzahl bestimmen die Zuordnung. Abweichende Tensorlayouts können eine weitere Anpassung erfordern.
+
 ## Zentrale Modelldatenbank
 
 Öffne [oneko_cycler_sampling.json](oneko_cycler_sampling.json) in einem eigenen Tab. Das Beispiel steuert zwei Sampler direkt aus dem **Diffusion Model + CLIP + VAE Cycler Loader**. Wähle im Loader ein installiertes Anima-Modell und den passenden Textencoder und die VAE. **JSON View** zeigt die gewählten Werte. Für den **Checkpoint Cycler Loader** gelten dieselben zusätzlichen Anschlüsse.
@@ -161,7 +184,9 @@ Die gemeinsame Szene bleibt überall aktiv. Bei einer weißen Maske und lokaler 
 
 ### Mimik absichern
 
-Für Anima, Krea 2 und MOSS ist **Mimik absichern** in allen drei Regionalmodi eingeschaltet. Beschreibe etwa „Zwei erwachsene Schwestern sitzen Wange an Wange auf einer Gartenbank.“ Verwende für jedes Gesicht ein eigenes Bild mit gut sichtbaren Augen und Mund.
+Für Anima, Krea 2 und MOSS ist **Mimik absichern** in allen drei Regionalmodi eingeschaltet. Beschreibe etwa „Zwei erwachsene Schwestern umarmen sich Wange an Wange auf einer Gartenbank.“ Verwende für jedes Gesicht ein eigenes Bild mit gut sichtbaren Augen und Mund.
+
+Bei fest zugeordneter Mimik steht die gemeinsame Handlung im Szenentext vor den Angaben zu Stil und Gesichtsausdrücken. So beginnt die Beschreibung mit der Umarmung. Die Merkmale der einzelnen Gesichter bleiben zusätzlich in den jeweiligen Regionen erhalten. Im Bericht kannst du die Reihenfolge unter **Szene** prüfen.
 
 | Vorlage | Rolle | Position |
 |---|---|---|
@@ -210,6 +235,8 @@ Lass `positive` und `negative` direkt mit dem Sampler verbunden. **CLIP Sculpt**
 [Direkt zum fertigen Prompt](oneko_ollama_reference_prompt.json) · [Mit allen sechs Eingängen des MOSS-Refiners](oneko_ollama_reference_refiner.json)
 
 Beide Vorlagen erzeugen die Farbreferenzen im Workflow. Der Kreis links erhält die Farbe von Bild 1, das Dreieck rechts die Farbe von Bild 2. Zum Ausprobieren genügt ein lokal installiertes Ollama-Modell. Die zweite Vorlage zeigt den direkten Prompt, die Gesamtszene sowie Positivprompt, Negativprompt und Bericht des Refiners. Bei MOSS darf der Negativprompt leer bleiben.
+
+**Seed bei Korrekturen.** Bei Startwert 41 verwendet die Node für jede Referenz zunächst 41. Muss sie das Kleidungsbild erneut auswerten, erhält nur dieser Versuch 42. Auch der fertige Prompt beginnt mit 41 und eine eventuelle Textkorrektur verwendet 42. Bricht die kombinierte Ausgabe **Beides** ab, verwenden die beiden getrennten Ersatzanfragen gemeinsam den nächsten Seed. Bereits geprüfte Bildmerkmale bleiben erhalten. Dieselbe Regel gilt für die gemeinsame Bildanalyse in **Regional Conditioning** und **Hero Portrait**.
 
 | Ausgabe | Aktive Ausgänge |
 |---|---|
@@ -260,7 +287,15 @@ Die Node erkennt angehängte Begriffe aus `visual_art_styles.csv` vor den Qualit
 
 **Gesichtsausdruck** überträgt die Mimik des Hauptgesichts im Quellbild. Wähle zum Beispiel für das Porträt **Person → Links** und für ein zweites Bild mit einem freudigen Lächeln **Gesichtsausdruck → Links**. Eine weitere Vorlage mit **Gesichtsausdruck → Rechts** kann der rechten Figur einen verärgerten Blick geben. Die Position bezeichnet die Figur im Zielbild. Ein ausdrücklich im Szenentext gewünschter Ausdruck hat Vorrang. Erkennt Ollama keine Mimik, überspringt die Node diese Referenz mit einem Hinweis.
 
-Bei überzeichneter Mimik prüft die Node automatisch auch Augenformen wie Herzen und Spiralen, aufgeblasene Wangen, einen Katzenmund, gezackte Zähne und Comic-Symbole. Dafür ist kein weiterer Schalter nötig. Die Rolle **Style** legt weiterhin die Darstellung der Szene fest.
+#### Mimik in Prompt und Präprompt
+
+**Mimik absichern** ist voreingestellt. Das Sehmodell prüft beide Augen getrennt, außerdem Brauen, Lippen, Zähne und Mundwinkel. Beim Übertragen der erkannten Bewegungen bleiben Merkmale wie die Augenfarbe der Vorlage außen vor. Das klappt auch mit überzeichneter Mimik wie Spiralaugen, aufgeblasenen Wangen und Comic-Symbolen.
+
+Für einen ersten Versuch schreibe „Zwei erwachsene Schwestern sitzen auf einer Gartenbank.“ Verbinde ein schmunzelndes Gesicht mit **Gesichtsausdruck → Links** und ein zwinkerndes mit **Gesichtsausdruck → Rechts**. Wähle **Beides** und prüfe `prompt`, `left` und `right`. Die Position zählt unabhängig von der Reihenfolge der Bilder. Für eine einzelne Figur genügt **Automatisch**. Ihre Mimik landet im Präprompt wie bei **Mitte** in `word_salad`.
+
+Bei einer eindeutigen Zuordnung setzt die Node die Merkmale nach der Texterstellung ein. Dadurch kann auch ein kompakter Prompt länger werden. Bei ausdrücklichen Längenvorgaben, Pony V6, Illustrious XL, Wan 2.2 oder mehreren Mimikbildern für dieselbe Position formuliert Ollama die Merkmale selbst. Für die bisherige Analyse schalte **Mimik absichern** aus. Die Rolle **Style** bestimmt weiterhin die Darstellung.
+
+Für Anima, Krea 2 und MOSS kannst du ergänzen „Links trägt eine Schwester eine runde schwarze Brille, rechts trägt die andere eine Sternspange.“ Die Node formuliert zuerst die geschriebene Szene ohne die separat erkannten Gesichtsausdrücke. Sie prüft auch in **Kompakt**, ob der fertige Prompt und die jeweiligen Präprompt-Felder die erkannten Vorgaben enthalten. Bei Lücken versucht sie eine Textkorrektur mit dem nächsten Seed. Eindeutig zugeordnete, fehlende Brillen und Haarspangen kann sie direkt ergänzen. Bleibt die Zuordnung widersprüchlich, erscheint ein Hinweis. Das Bildmodell kann die Zuordnung trotzdem abweichend zeichnen.
 
 Zum Ausprobieren eignet sich die Szene „Links zeigt eine Elfe auf die Frau rechts. Die Frau hält einen goldenen Schlüssel.“ Weise der Elfe ein Bild mit weißen Augen und blauen Schocklinien zu und der Frau ein verlegenes Grinsen mit einem großen Schweißtropfen. Prüfe im fertigen Prompt, ob die Schocklinien bei der Elfe und der Tropfen bei der Frau stehen. Im Präprompt gehören diese Details zu `left` und `right`. Wie stark das Bildmodell sie zeichnet, kann variieren.
 
@@ -353,6 +388,53 @@ Die MOSS-Vorlage verwendet **CLIP Sculpt Text Encode** mit Intensität 0 und Nor
 
 ## Ollama Hero Portrait
 
+### XML-Treue und Ausrüstungssets
+
+Öffne die [Vorlage mit zwei XML-Sets](oneko_ollama_hero_xml_treue.json) und wähle dein lokales Ollama-Modell. Die Vorschau **XML-Prüfung** zeigt die im fertigen Prompt enthaltenen Merkmale. Die Beispielheldin trägt in **XML-Set** 0 eine Lederweste und hält links einen Dolch. Mit Set 1 führt sie rechts einen Kampfstab. In **Manuelle Auswahl** kannst du ihr Amulett und die Waffenposition `nkwaffe1` gemeinsam auswählen.
+
+| XML-Treue | Wirkung |
+|---|---|
+| Streng | Schützt die XML-Felder vor Auslassungen und setzt **Fehlende Details** auf **Dokumenttreu**. Unbekannte Speziesnamen und individuelle Gegenstandsbezeichnungen können in der Originalsprache bleiben. |
+| Ausgewogen | Standard. Gezielte Zusatzvorgaben dürfen Angaben ersetzen. Bei Farben, Alter, Körperbau und Spezies prüft die Node, ob die Vorgabe das Merkmal anspricht. |
+| Kreativ | Lässt Ollama mehr Freiheit bei Beschreibungen und der Zuordnung von Zusatzvorgaben. Feste Werte bleiben erhalten, solange kein Feld ersetzt wird. |
+
+Unter **Merkmale schützen** kannst du auch bei **Ausgewogen** und **Kreativ** einzelne Gruppen vor Auslassungen schützen. Trenne die Namen mit Kommas. Möglich sind `Spezies, Alter, Körperbau, Augen, Haare, Aussehen, Anatomie, Notizen, Beruf`. Das schützt vorhandene Angaben. Es erzeugt keine fehlenden Gesichtsdetails.
+
+**Visuelle Notizen** erkennt lokal ausgewählte Merkmale, etwa Katzenohren, Schnurrhaare, Hautzeichen, Haarlänge oder Sommersprossen. Die vollständigen Notizen gehen nie an Ollama. Ein Zahlenwert bei **Stigma** allein legt kein Aussehen fest. Bei Bereichen in den Notizen wählt **Verwandlungswert** eine einzelne Stufe. Bei −1 bleibt sie offen. An einer gemeinsamen Grenze beginnt die höhere Stufe. Für leere Bereiche erscheint ein Hinweis. In der Vorlage zeigt Wert 3 Katzenaugen, Wert 7 Katzenohren und Schnurrhaare.
+
+**XML-Ausrüstungsset** verwendet die in der XML gespeicherte Setnummer, meistens 0. Die Node übernimmt sichtbare Rüstung und je Hand die erste passende Waffe in Dokumentreihenfolge. Ein Schild kommt hinzu, wenn noch eine Hand frei ist. Ein fehlendes Set bleibt leer. **Kampfausrüstung** ergänzt bei fehlender Rüstung vorhandene Kleidung. **Alltagskleidung** und **Reisekleidung** wählen passende Stücke aus dem Inventar. **Manuelle Auswahl** erwartet unter **Manuelle Ausrüstung** je Zeile einen vollständigen Gegenstandsnamen oder eine Setposition aus `character_summary`. Das Kleidungsbild hat Vorrang vor Inventarkleidung und Rüstung.
+
+Der sechste Ausgang `fidelity_report` unterscheidet lokal festgelegte Merkmale von übersetzten Textbausteinen. Die Node korrigiert abweichende feste Werte und erkennbare Widersprüche bei Haarfarbe, Augenfarbe und Alter. Fehlende Bausteine ergänzt sie im fertigen Positivprompt. **Modelltext** bestätigt, dass die Übersetzung im Prompt steht. Ihre Bedeutung kann abweichen. Die Prüfung umfasst den Text vor der Bilderzeugung.
+
+### Charakterreferenz
+
+Öffne die [XML-Vorlage](oneko_ollama_hero_xml_treue.json) und klicke auf **Heldendatei auswählen …**. Bei aktiviertem **XML-Porträt verwenden** liest die Node den Eintrag `<portraet value="portrait.png"/>` unter `basis` beim ausgewählten Helden. Alternativ verbindest du ein einzelnes Bild mit **Charakterreferenz (Bild)**. Dieser Anschluss hat Vorrang, auch bei abgeschaltetem XML-Porträt.
+
+| Auswahl unter **Charaktermerkmale** | Wirkung |
+|---|---|
+| **Gesicht und Frisur** | Ergänzt sichtbare Merkmale wie Kinnform, Augenform, Nase, Lippen, Bart, Hautstruktur und Frisur. Bei **Von hinten** bleibt nur die Frisur. |
+| **Nur Gesicht** | Lässt die Frisur aus der Referenz weg. |
+| **Nur Bildausgabe** | Reicht das Porträt ohne zusätzliche Promptmerkmale weiter. |
+
+Der siebte Ausgang `character_reference` liefert das ausgewählte RGB-Bild in Originalauflösung. Verbinde ihn mit **Preview Image** oder einem zum Bildmodell passenden Referenzencoder. Mit einem reinen Textprompt ist die Gesichtsähnlichkeit begrenzt. Ohne Bild wird der angeschlossene Bildzweig übersprungen. Die sechs Textausgänge bleiben verfügbar. `report` und `fidelity_report` nennen die Bildquelle, übernommene Merkmale oder den Grund für eine ausgelassene Referenz.
+
+**Freigabe der Bilddateien**
+
+ComfyUI `input` ist zugelassen. Für weitere Bildordner trägst du absolute Pfade unter `portrait_roots` in `ComfyUI/oneko_hero_document_paths.json` ein. Die vorhandenen `roots` für XML und TXT bleiben getrennt. Relative Bildpfade beziehen sich auf den Ordner der gewählten Datei, bei eingefügtem XML auf `input`. Die Node lädt einzelne PNG-, JPEG- und WebP-Bilder bis 24 MiB und 16.777.216 Pixel. Sie sucht bei einem fehlenden Bild keinen ähnlich benannten Ersatz.
+
+```json
+{
+  "roots": ["D:/Helden/XML"],
+  "portrait_roots": ["D:/Helden/Portraets"]
+}
+```
+
+**Lokale Zuordnung und Vision**
+
+Liegt in `ComfyUI/oneko_hero_portrait_traits.json` ein Eintrag zum SHA-256-Wert der Bilddatei vor, übernimmt die Node die geprüften Merkmale lokal. Das funktioniert auch mit einem Textmodell. Ein geändertes Bild erhält eine neue Prüfsumme. Ohne passenden Eintrag kann ein lokales Vision-Modell wie `qwen3-vl:4b` das XML-Bild beschreiben. Für automatisch geladene Bilder sind die lokalen Adressen `127.0.0.1`, `localhost` und `::1` vorgesehen. Die Node sendet manuell angeschlossene Bilder an den eingestellten Vision-Server. Mit **Nur Bildausgabe** entfällt die Analyse der Charakterreferenz.
+
+Die optionale Profildatei verwendet die englischen Werte aus der [Merkmalsliste](../nodes/hero_character_reference.py). Ein Beispiel für einen Eintrag ist `{"<SHA-256 der PNG-Datei>": {"face": "an oval face", "hair_style": "a side part"}}`. XML-Farben, Alter und Spezies bleiben erhalten. Die Node lässt Referenzmerkmale aus, wenn sie im Aussehen, den aktiven Notizen oder den Zusatzvorgaben bereits beschrieben sind. Pose, Mimik, Hintergrund und Kleidung haben eigene Eingänge.
+
 ### Helden-XML mit vier Bildvorlagen
 
 In der [Vorlage mit Bildern](oneko_ollama_hero_references.json) stammt Liora Stern aus einer erfundenen Helden-XML. Vier **Load Image**-Nodes verwenden zunächst ComfyUIs `example.png`. Öffne die Vorlage, wähle in `ollama_model` ein Ollama-Modell mit Vision und starte den Workflow. Prüfe im positiven Prompt, ob Liora trotz der blonden Figur in der Vorlage ihre kirschroten Haare und grünen Augen behält. Die ausgestreckten Arme, das Lächeln, das rosa Kleid und die Wiese sollen aus der Zeichnung kommen.
@@ -368,6 +450,10 @@ Wähle für jede Rolle ein eigenes Bild oder verbinde dasselbe Bild mit mehreren
 
 Ein Bild hat für seine Rolle Vorrang. Beim Trennen des Kabels gelten die gespeicherten Werte wieder. Wenn keine Mimik erkennbar ist, gilt die Menüauswahl. Bei **Von hinten** entfällt die Mimik. Das Kleidungsbild ersetzt die Inventarkleidung. Die Auswahl von Schmuck und weiterer Ausrüstung folgt dem Menü. **Ohne Ausrüstung** lässt das Outfit aus dem Bild erhalten.
 
+Für **Pose (Bild)** beschreibt Ollama bis zu sechs Merkmale der Hauptfigur. Liefert das Modell keine verwertbaren Merkmale, fragt die Node einmal mit dem nächsten Ollama-Seed und derselben Detailstufe nach. Bei einem Tokenlimit oder Wiederholungsabbruch beschränkt sie den zweiten Versuch mit dem nächsten Seed auf die Haltung und die wichtigste Geste. Die Seeds der übrigen Bilder, des Porträt-Prompts und der Bildgenerierung bleiben unverändert. Bleibt auch der zweite Versuch leer, meldet die Node das im Fehlertext.
+
+Mit **Mimik absichern** übernimmt **Mimik (Bild)** dieselben erkannten Bewegungen wie [Reference Prompt](#mimik-in-prompt-und-präprompt). Verwende etwa ein zwinkerndes Gesicht für eine Elfe mit braunen Augen und silbernem Haar. Im `report` siehst du die übernommenen Merkmale unter **Mimik**. Für die deutsche Ausgabe sind feste Übersetzungen hinterlegt. Bei unbekannten Kombinationen übersetzt Ollama den gesamten Ausdruck. Der Schalter ist standardmäßig aktiv und hat ohne Mimikbild keine Wirkung.
+
 Pro Eingang ist ein Einzelbild vorgesehen. Die Node sendet jedes verwendete Bild einzeln an den eingestellten Ollama-Server. Du brauchst weiterhin eine XML-Datei oder einen Heldentext. `character_summary` enthält die ursprünglichen Heldendaten und `report` nennt die verwendeten Bildrollen. Kontrolliere besonders ungewöhnliche Kleidungsnamen und freie Beschreibungen im Dokument, da Ollama sie unterschiedlich zuordnen kann. Hero Portrait liefert Text für den Bildgenerator. Die genaue Pose im fertigen Bild hängt vom Bildmodell ab.
 
 ### Heldenporträt mit Text
@@ -379,6 +465,12 @@ Pro Eingang ist ein Einzelbild vorgesehen. Die Node sendet jedes verwendete Bild
 3. In `pose` Körperhaltung und Handlung, in `background` Umgebung und Szene beschreiben. `additional_details` ergänzt etwa die Anatomie einer seltenen Spezies oder eigene Kleidungs- und Stilwünsche.
 4. `framing` wählt **Nur Kopf**, **Kopf und Schultern**, **Bis zum Bauch**, **Dreiviertel (bis Knie)** oder **Ganzer Körper**. Weitere Menüs bestimmen Ansicht, Stil, Ausdruck und Licht. `equipment_mode` begrenzt die sichtbare Ausrüstung; `detail_policy` steuert, ob fehlende Details behutsam ergänzt werden dürfen.
 5. Unter **Promptform** wählst du den Aufbau des Prompts und unter **Promptsprache** Englisch oder Deutsch. Verbinde `positive` mit dem positiven Textencoder der Bildpipeline. Bei Pipelines mit Negativ-Conditioning verbindest du `negative` mit dem negativen Textencoder. Mit `character_summary` und `report` kontrollierst du die übernommenen Angaben.
+
+### Eigener Negativprompt
+
+Im [Textbeispiel](oneko_ollama_hero_portrait.json) steht im Feld **Negativprompt** (`negative_prompt`) der Text `helmet, crown`. Du kannst direkt ins Feld schreiben oder den `STRING`-Ausgang einer Text-Node anschließen. Die Node übernimmt den Text lokal, ohne ihn an Ollama zu senden oder zu übersetzen. Gewichtungen und Zeilenumbrüche bleiben erhalten.
+
+Standardmäßig stehen die bisherigen Begriffe für Bildfehler, Ausschnitt und Stil vor deinem Text. In der Vorschau **Negativer Prompt** steht am Ende `helmet, crown`. Schalte **Automatische Ausschlüsse** aus, um nur deinen Text an `negative` auszugeben. Lässt du dann das Feld leer, bleibt auch der Ausgang leer. Bei **Krea 2 Turbo** bleibt `negative` immer leer. Der Bericht weist auf eine übersprungene Eingabe hin.
 
 ### Promptformen für Heldenporträts
 

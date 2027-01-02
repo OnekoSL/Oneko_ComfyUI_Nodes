@@ -20,7 +20,7 @@ WINK = dict(eyes_and_brows="iris on the right", mouth_and_cheeks="smile", expres
             corners="both raised")
 
 
-def run(monkeypatch, clip, faces, mode="Zwei Motive", scene="Zwei Schwestern auf einer Bank.", **kwargs):
+def run(monkeypatch, clip, faces, mode="Zwei Motive", scene="Zwei Schwestern auf einer Bank.", style=False, **kwargs):
     if mode == "Standard":
         reply = dict(prompt="Two sisters on a bench.", left="Black glasses.", right="Star hair clip.",
                      word_salad="Two sisters.", style_anchor="Watercolor.", top="Sky.", bottom="A bench.")
@@ -30,7 +30,12 @@ def run(monkeypatch, clip, faces, mode="Zwei Motive", scene="Zwei Schwestern auf
                      head_1="Black glasses.", head_2="Star hair clip.")
     refs = {}
     responses = []
-    for i, (pos, features) in enumerate(faces, 1):
+    if style:
+        refs.update(image_1=torch.zeros((1, 16, 16, 3)), role_1="Style", position_1="Automatisch")
+        responses.append(dict(style_label="Watercolor", medium="rough paper", technique="soft edges",
+                              ornaments="", shape_language="", source_only=""))
+        reply["prompt" if mode == "Standard" else "scene"] = "Two sisters hug cheek to cheek."
+    for i, (pos, features) in enumerate(faces, len(responses) + 1):
         refs.update({f"image_{i}": torch.zeros((1, 16, 16, 3)), f"role_{i}": "Gesichtsausdruck",
                      f"position_{i}": pos})
         responses.append(features)
@@ -40,7 +45,7 @@ def run(monkeypatch, clip, faces, mode="Zwei Motive", scene="Zwei Schwestern auf
     monkeypatch.setattr(reference, "_unload_ollama_model", Mock())
     out = Regional.execute(clip, scene, "vision", refs, regional_mode=mode, seed=193, width=64, height=32,
                            negative_prompt="fog", **kwargs)
-    assert post.call_count == len(faces) + 1
+    assert post.call_count == len(responses) + 1
     assert all(c.args[1]["options"]["seed"] == 193 for c in post.call_args_list)
     return out, [c.args[1] for c in post.call_args_list]
 
@@ -57,7 +62,8 @@ def test_fixed_expressions_survive_rewrite_and_reversed_socket_order(monkeypatch
         assert "The one on the left keeps both eyes open" in scene and "Only the one on the right winks" in scene
         assert scene.index("Two sisters") < scene.index("winks") and "closed-lip smirk" in scene
     else:
-        assert scene.startswith("On the right, a clear playful wink")
+        assert scene.startswith("Two sisters on a bench.")
+        assert "On the right, a clear playful wink" in scene
         assert "On the left, a subtle confident closed-lip smirk" in scene
     assert "one mouth corner raised" in left and "both eyes open" in left and "lowered brows" in left
     assert "wink" not in left and "smirk" not in right and "green" not in scene + left + right
@@ -66,6 +72,37 @@ def test_fixed_expressions_survive_rewrite_and_reversed_socket_order(monkeypatch
     assert clip.encoded == [clip.tokenize(t) for t in (scene, "fog", left, right)]
     assert "Mimik · Region 1 · subtle" in report and "Mimik · Region 2 · clear" in report
     assert len(neg) == 1 and not out.ui["reference_warnings"]
+
+
+@pytest.mark.parametrize("mode", ["Standard", "Zwei Motive", "Zwei Motive · Farben nur regional"])
+def test_shared_action_precedes_style_and_both_expressions(monkeypatch, tokenizers, mode):
+    clip = RecordingClip(tokenizers["anima"])
+    blush = dict(SMIRK, expression="embarrassment", mouth_and_cheeks="flushed cheeks", corners="flat")
+    out, _ = run(monkeypatch, clip, [("Links", SMIRK), ("Rechts", blush)], mode,
+                 scene="Zwei Schwestern umarmen sich Wange an Wange.", style=True)
+    scene, left, right, report = out.result[4:]
+    assert scene.startswith("Two sisters hug cheek to cheek.")
+    assert scene.count("Watercolor.") == 1
+    assert scene.index("Watercolor.") < scene.index("The one on the left shows") < scene.index("while the other shows")
+    assert scene.index("smirk") < scene.index("while the other shows") < scene.index("flushed cheeks")
+    assert "smirk" in left and "smirk" not in right
+    assert "flushed cheeks" in right and "flushed cheeks" not in left
+    assert scene in report and clip.encoded[0] == clip.tokenize(scene)
+
+
+def test_anima_groups_expressions_by_position_after_the_action():
+    plan = RegionalExpressions(("top", "bottom"), (True, True), [])
+    notes = [
+        dict(role="Gesichtsausdruck", placement="bottom", details=SMIRK),
+        dict(role="Gesichtsausdruck", placement="top", details=dict(SMIRK, mouth_and_cheeks="flushed cheeks")),
+    ]
+    assert plan.take(notes, "Zwei Personen reichen sich die Hand.") == []
+    scene, heads = plan.apply("Two climbers shake hands", ["Cap.", "Glasses."], "anima")
+    assert scene.startswith("Two climbers shake hands. The one at the top shows")
+    first, second = scene.split("while the other shows")
+    assert "flushed cheeks" in first and "flushed cheeks" not in second
+    assert heads[0].startswith("At the top,") and heads[0].endswith("Cap.")
+    assert heads[1].startswith("At the bottom,") and heads[1].endswith("Glasses.")
 
 
 def test_vertical_assignment_and_separate_head_mask(monkeypatch, tokenizers):
@@ -77,6 +114,13 @@ def test_vertical_assignment_and_separate_head_mask(monkeypatch, tokenizers):
     assert top == "Blue shirt." and "smirk" in bottom and "wink" not in bottom
     assert "Detail 1\nAt the top, a clear playful wink" in report
     assert "Black glasses." in report.split("Detail 1\n")[1]
+
+
+def test_standard_mode_owns_face_switch_when_calling_reference_internally(monkeypatch, tokenizers):
+    out, calls = run(monkeypatch, RecordingClip(tokenizers["moss_image"]), [("Region 1", WINK)], "Standard",
+                     protect_expression=False, detail_level="Kompakt")
+    assert "eye_left" not in calls[0]["format"]["required"]
+    assert "wink" not in out.result[4] + out.result[5]
 
 
 @pytest.mark.parametrize("options", [dict(detail_1_prompt="A mask."), dict(strength_1=0),
@@ -122,7 +166,7 @@ def test_anima_header_and_illustrated_features_take_priority():
                 details=dict(WINK, anime_eyes="spiral eyes", anime_mouth="huge gaping mouth"))
     assert plan.take([note], "Zwei Figuren.") == []
     scene, heads = plan.apply("2girls, outdoors\nTwo adults.", ["", ""], "anima")
-    assert scene.startswith("2girls, outdoors\nOn the left, ") and "spiral eyes" in heads[0]
+    assert scene.startswith("2girls, outdoors\nTwo adults. On the left, ") and "spiral eyes" in heads[0]
     assert "huge gaping mouth" in scene and "wink" not in scene and "teeth" not in scene and heads[1] == ""
 
 

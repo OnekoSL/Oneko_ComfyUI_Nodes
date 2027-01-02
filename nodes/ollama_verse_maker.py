@@ -12,6 +12,7 @@ from .ollama_prompt_refiner import (
     OLLAMA_CONTEXT_LENGTH_CHOICES,
     _available_ollama_models,
     _extract_json_object,
+    _offset_ollama_seed,
     _request_ollama,
     _unload_after_run,
 )
@@ -290,7 +291,7 @@ Reference data:
                 repaired = ""
                 try:
                     repaired = _request_ollama(
-                        ollama_url, ollama_model, repair_prompt, (int(seed) + 1) & 0xFFFFFFFFFFFFFFFF,
+                        ollama_url, ollama_model, repair_prompt, _offset_ollama_seed(seed),
                         temperature if copied else 0.0, top_p if copied else 1.0,
                         timeout_seconds, context_length, **request_options,
                     )
